@@ -12,13 +12,15 @@ class LudoEngine private constructor(
     val rules: RulesConfig,
     private val dice: DiceSource,
     private val isSearchCopy: Boolean,
+    startingSeat: Int = 0,
 ) {
     constructor(
         board: BoardSpec,
         seatArms: List<Int>,
         rules: RulesConfig,
         dice: DiceSource,
-    ) : this(board, seatArms, rules, dice, isSearchCopy = false)
+        startingSeat: Int = 0,
+    ) : this(board, seatArms, rules, dice, isSearchCopy = false, startingSeat = startingSeat)
 
     val seatArms: List<Int> = seatArms.toList()
     val seatCount: Int = this.seatArms.size
@@ -27,7 +29,7 @@ class LudoEngine private constructor(
     private val tokens: IntArray = IntArray(4 * seatCount)
     private val finishedSeats: ArrayList<Int> = ArrayList(seatCount)
 
-    var currentSeat: Int = 0
+    var currentSeat: Int = startingSeat
         private set
     var phase: GamePhase = GamePhase.AwaitingRoll
         private set
@@ -40,6 +42,9 @@ class LudoEngine private constructor(
 
     init {
         validateSeatArms(board, this.seatArms)
+        require(startingSeat in 0 until seatCount) {
+            "startingSeat $startingSeat out of range 0 until $seatCount"
+        }
         seatStarts = IntArray(seatCount) { seat -> board.start(this.seatArms[seat]) }
     }
 

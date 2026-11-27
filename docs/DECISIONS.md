@@ -27,3 +27,19 @@ This file records defaults, assumptions, allow-lists, and tooling choices made d
 - **Non-serializable `DiceSource` on `save()`:** Calling `LudoEngine.save()` requires `SplitMix64Dice` (throws `IllegalStateException` on search copies or test doubles) so `SaveState` never silently persists an invalid PRNG state.
 - **Full-ranking `SaveState` validation:** Under `EndCondition.FULL_RANKING` with `GamePhase.GameOver`, `LudoEngine.restore()` validates that the first `seatCount - 1` ranked seats have 4 finished tokens and the final ranked seat has `< 4` finished tokens (matching Section 4.2 / D8).
 - **Board orientation & unified geometry:** `docs/BOARD.md` defines Arm 0 at the bottom (`+y` down, clockwise) so Seat 0 sits near the bottom-left in portrait mobile play, and defines one unified `(r_0, u_a, t_a)` coordinate formula shared by both 4-arm and 5-arm boards.
+
+## M2: Simulation Harness, Baseline Bots, & Statistical Verification
+
+- **Optional `startingSeat` on `LudoEngine`:** Added `startingSeat: Int = 0` to `LudoEngine`'s constructor so `--rotate-seats` can rotate both bot-to-seat assignment (`botShift = gameIndex % seats`) and the starting seat (`startingSeat = (gameIndex + gameIndex / seats) % seats`) evenly without altering `SaveState` or breaking M1 call sites.
+- **Greedy baseline tie-breaking:** `GreedyBot` ranks legal moves by `capture (sum of captured victim steps) > finish > exit > advance lead token (max fromSteps) > lowest token id`, ignoring safe squares (start and star) for captures.
+- **Dice statistical verification (Section 7):** `DiceStatisticalTest` passes across 6 fixed seeds (`1, 42, 123456789, -987654321, 0x5EEDBEEF, 0`): 1,000,000-roll goodness-of-fit chi-square `<= 20.5` (5 df) and 500,000 non-overlapping pair independence chi-square `<= 52.6` (25 df), plus determinism and mid-game `save()`/`restore()` future-roll equivalence in both `AwaitingRoll` and `AwaitingMove`.
+- **10,000-game invariant & symmetry baseline (`--seed 1`, `--assert-invariants`):** Zero invariant violations (I1–I9) and zero `--max-turns` (10,000) exceedances across all 7 `(arms, seats)` configurations (`4/2, 4/3, 4/4, 5/2, 5/3, 5/4, 5/5`) with `greedy` bots:
+  - **4 arms / 2 seats (rotated):** `seat[0]=50.06%`, `seat[1]=49.94%`, `maxDev=0.06% <= 1.75%` (**PASS**), `avgTurns=138.74`, `avgCaptures=3.06`, `7,951.3 games/sec`. Unrotated first-mover advantage: `+1.16 pp` (`seat[0]=51.16%`, `8,104.1 games/sec`).
+  - **4 arms / 3 seats (rotated):** `avgTurns=227.46`, `avgCaptures=10.72`, `4,493.3 games/sec` (`0` violations).
+  - **4 arms / 4 seats (rotated):** `seat[0]=25.04%`, `seat[1]=24.99%`, `seat[2]=24.67%`, `seat[3]=25.30%`, `maxDev=0.33% <= 1.52%` (**PASS**), `avgTurns=342.87`, `avgCaptures=23.95`, `2,608.8 games/sec`. Unrotated first-mover advantage: `-0.22 pp` (`seat[0]=24.78%`, `2,596.0 games/sec`).
+  - **5 arms / 2 seats (rotated):** `avgTurns=166.71`, `avgCaptures=3.15`, `6,984.4 games/sec` (`0` violations).
+  - **5 arms / 3 seats (rotated):** `avgTurns=278.52`, `avgCaptures=11.53`, `3,646.5 games/sec` (`0` violations).
+  - **5 arms / 4 seats (rotated):** `avgTurns=422.25`, `avgCaptures=26.63`, `2,136.4 games/sec` (`0` violations).
+  - **5 arms / 5 seats (rotated):** `seat[0]=20.18%`, `seat[1]=20.21%`, `seat[2]=19.82%`, `seat[3]=19.87%`, `seat[4]=19.92%`, `maxDev=0.21% <= 1.40%` (**PASS**), `avgTurns=612.62`, `avgCaptures=50.26`, `1,417.5 games/sec`. Unrotated first-mover advantage: `-0.01 pp` (`seat[0]=19.99%`, `1,462.3 games/sec`).
+  - **Greedy vs 3 Random (4 arms / 4 seats, rotated, `G=10,000`):** `greedy` won `72.01%` (95% CI `[71.12%, 72.88%]`), `avgTurns=296.38`, `avgCaptures=18.28`, `3,350.5 games/sec`, `0` violations.
+- **Turn counting convention:** `:sim` counts a turn as one seat visit (`1 + count(TurnPassed)`), with an additional per-turn roll cap (`rollsInCurrentTurn >= maxTurns`) so infinite bonus-roll or yard-attempt loops are also caught.
