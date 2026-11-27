@@ -2,5 +2,22 @@ package ludo.app
 
 import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
+import ludo.app.model.MatchResultsNav
+import ludo.app.model.PlayerSetupConfig
 
-@Serializable data object Main : NavKey
+@Serializable
+data object Home : NavKey
+
+@Serializable
+data object PassAndPlaySetup : NavKey
+
+@Serializable
+data class Game(
+    val players: List<PlayerSetupConfig>,
+    val matchNonce: Long,
+) : NavKey
+
+@Serializable
+data class Results(
+    val summary: MatchResultsNav,
+) : NavKey
