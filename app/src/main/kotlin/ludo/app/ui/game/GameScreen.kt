@@ -337,6 +337,11 @@ private fun ActiveDicePanel(
                     )
                     Text(
                         text = when {
+                            !uiState.isHumanTurn -> if (uiState.isBotThinking) {
+                                "${activePlayer.name} is thinking..."
+                            } else {
+                                "${activePlayer.name}'s turn..."
+                            }
                             uiState.isPlayingEvents || uiState.isAutoPlaying -> "Playing move..."
                             uiState.snapshot.phase == GamePhase.AwaitingRoll -> "Tap Roll to cast the die"
                             uiState.snapshot.phase == GamePhase.AwaitingMove -> "Tap a highlighted token"

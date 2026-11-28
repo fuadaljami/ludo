@@ -196,6 +196,19 @@ class LudoEngine private constructor(
         passTurn()
     }
 
+    internal fun stepsOf(token: Int): Int = tokens[token]
+
+    internal fun seatStart(seat: Int): Int = seatStarts[seat]
+
+    internal fun finishedSeatsFirstOrNull(): Int? = if (finishedSeats.isEmpty()) null else finishedSeats[0]
+
+    internal fun rankOf(seat: Int): Int {
+        for (i in 0 until finishedSeats.size) {
+            if (finishedSeats[i] == seat) return i + 1
+        }
+        return 0
+    }
+
     /** Returns an immutable [GameSnapshot] of the current engine state. */
     fun snapshot(): GameSnapshot {
         val finishedCounts = List(seatCount) { seat -> countFinishedTokens(seat) }

@@ -38,4 +38,17 @@ class LudoScreensTest {
         composeTestRule.onNodeWithText("Resume").performClick()
         composeTestRule.onNodeWithText("Match Paused").assertDoesNotExist()
     }
+
+    @Test
+    fun homeToVsBotsSetupToGame_flowRendersCleanly() {
+        composeTestRule.onNodeWithText("Play vs Bots").performClick()
+        composeTestRule.onNodeWithText("Play vs Bots Setup").assertIsDisplayed()
+        composeTestRule.onNodeWithText("3 Players").performClick()
+        composeTestRule.onNodeWithText("Bot 1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Bot 2").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Start Match").performClick()
+
+        composeTestRule.onNodeWithText("Pause").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Roll").assertIsDisplayed()
+    }
 }

@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ludo.app.model.LudoColor
+import ludo.app.model.PlayerController
 import ludo.app.model.PlayerUiInfo
 import ludo.app.model.TokenMarker
 
@@ -254,8 +255,13 @@ fun PlayerHudChip(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val statusText = when {
+                    rank != null -> "Rank #$rank"
+                    player.controller is PlayerController.Bot -> "${player.controller.difficulty.shortLabel} • $finishedCount/4"
+                    else -> "$finishedCount/4 home"
+                }
                 Text(
-                    text = if (rank != null) "Rank #$rank" else "$finishedCount/4 home",
+                    text = statusText,
                     style = MaterialTheme.typography.labelSmall,
                     color = subtitleColor,
                 )

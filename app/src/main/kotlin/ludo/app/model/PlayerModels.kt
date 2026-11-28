@@ -2,6 +2,7 @@ package ludo.app.model
 
 import androidx.compose.ui.graphics.Color
 import kotlinx.serialization.Serializable
+import ludo.ai.AiTier
 
 /**
  * Distinct token marker shapes for color-blind accessibility (Spec Section 10.2).
@@ -60,9 +61,36 @@ enum class LudoColor(
 }
 
 @Serializable
+enum class BotDifficulty(
+    val label: String,
+    val shortLabel: String,
+    val aiTier: AiTier,
+) {
+    EASY("Easy", "Easy", AiTier.EASY),
+    MEDIUM("Medium", "Med", AiTier.MEDIUM),
+    HARD("Hard", "Hard", AiTier.HARD),
+}
+
+@Serializable
+sealed interface PlayerController {
+    @Serializable
+    data object Human : PlayerController
+
+    @Serializable
+    data class Bot(val difficulty: BotDifficulty) : PlayerController
+}
+
+@Serializable
+enum class MatchMode {
+    PASS_AND_PLAY,
+    VS_BOTS,
+}
+
+@Serializable
 data class PlayerSetupConfig(
     val name: String,
     val color: LudoColor,
+    val controller: PlayerController = PlayerController.Human,
 )
 
 data class PlayerUiInfo(
@@ -70,6 +98,7 @@ data class PlayerUiInfo(
     val arm: Int,
     val name: String,
     val color: LudoColor,
+    val controller: PlayerController = PlayerController.Human,
 )
 
 @Serializable
@@ -87,6 +116,7 @@ data class MatchResultsNav(
     val standings: List<PlayerStandingNav>,
     val totalTurns: Int,
     val totalCaptures: Int,
+    val mode: MatchMode = MatchMode.PASS_AND_PLAY,
 )
 
 enum class AnimationSpeed(val label: String) {

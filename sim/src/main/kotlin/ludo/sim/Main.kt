@@ -35,6 +35,8 @@ internal fun parseArgs(args: Array<String>): SimConfig {
     var assertInvariants = false
     var assertSymmetry = false
     var maxTurns = 10_000
+    var threads = 1
+    var benchmarkHardSamples = 0
 
     var i = 0
     while (i < args.size) {
@@ -65,6 +67,10 @@ internal fun parseArgs(args: Array<String>): SimConfig {
                 ?: throw IllegalArgumentException("Invalid --seed long")
             "--max-turns" -> maxTurns = requireValue().toIntOrNull()
                 ?: throw IllegalArgumentException("Invalid --max-turns integer")
+            "--threads" -> threads = requireValue().toIntOrNull()
+                ?: throw IllegalArgumentException("Invalid --threads integer")
+            "--benchmark-hard-samples" -> benchmarkHardSamples = requireValue().toIntOrNull()
+                ?: throw IllegalArgumentException("Invalid --benchmark-hard-samples integer")
             "--rotate-seats" -> rotateSeats = inlineValue?.toBooleanStrictOrNull() ?: true
             "--assert-invariants" -> assertInvariants = inlineValue?.toBooleanStrictOrNull() ?: true
             "--assert-symmetry" -> assertSymmetry = inlineValue?.toBooleanStrictOrNull() ?: true
@@ -92,13 +98,16 @@ internal fun parseArgs(args: Array<String>): SimConfig {
         assertInvariants = assertInvariants,
         assertSymmetry = assertSymmetry,
         maxTurns = maxTurns,
+        threads = threads,
+        benchmarkHardSamples = benchmarkHardSamples,
     )
 }
 
 private fun printUsage() {
     System.err.println(
         "Usage: --games <N> --arms <4|5> --seats <2..N> --bots <b0,b1,...> " +
-            "[--seed <L>] [--rotate-seats] [--assert-invariants] [--assert-symmetry] [--max-turns <M>]",
+            "[--seed <L>] [--rotate-seats] [--assert-invariants] [--assert-symmetry] " +
+            "[--max-turns <M>] [--threads <T>] [--benchmark-hard-samples <K>]",
     )
 }
 
@@ -107,7 +116,7 @@ private fun printReport(result: SimResult) {
     println(
         "=== Ludo Simulation: games=${cfg.games}, arms=${cfg.arms}, seats=${cfg.seats}, " +
             "bots=${cfg.bots.joinToString(",")}, seed=${cfg.seed}, rotateSeats=${cfg.rotateSeats}, " +
-            "assertInvariants=${cfg.assertInvariants}, maxTurns=${cfg.maxTurns} ===",
+            "assertInvariants=${cfg.assertInvariants}, maxTurns=${cfg.maxTurns}, threads=${cfg.threads} ===",
     )
     println("Per-bot win rates:")
     result.botStats.forEachIndexed { idx, s ->
@@ -177,6 +186,40 @@ private fun printReport(result: SimResult) {
                 sym.maxDeviation * 100.0,
                 sym.tolerance * 100.0,
                 if (sym.passed) "PASS" else "FAIL",
+            ),
+        )
+    }
+    result.hardSearchStats?.let { hs ->
+        println(
+            String.format(
+                Locale.US,
+                "Hard search stats: totalDecisions=%d, searchedDecisions=%d, nodeCapHits=%d, timeCapHits=%d, " +
+                    "capHitRate=%.4f%%, avgLeaves=%.1f, maxLeaves=%d, maxBonusDepth=%d",
+                hs.totalDecisions,
+                hs.searchedDecisions,
+                hs.nodeCapHits,
+                hs.timeCapHits,
+                hs.capHitRate * 100.0,
+                hs.avgLeavesPerSearch,
+                hs.maxLeavesInDecision,
+                hs.maxBonusDepthSeen,
+            ),
+        )
+    }
+    result.hardLatencyReport?.let { lat ->
+        val hs = lat.searchStats
+        println(
+            String.format(
+                Locale.US,
+                "Hard latency benchmark (samples=%d, timeLimit=250ms): p50=%.3fms, p95=%.3fms, p99=%.3fms, " +
+                    "max=%.3fms, capHits=%d (%.2f%%)",
+                lat.samples,
+                lat.p50Ms,
+                lat.p95Ms,
+                lat.p99Ms,
+                lat.maxMs,
+                hs.capHits,
+                hs.capHitRate * 100.0,
             ),
         )
     }

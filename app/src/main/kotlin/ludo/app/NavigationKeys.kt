@@ -2,6 +2,7 @@ package ludo.app
 
 import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
+import ludo.app.model.MatchMode
 import ludo.app.model.MatchResultsNav
 import ludo.app.model.PlayerSetupConfig
 
@@ -12,8 +13,12 @@ data object Home : NavKey
 data object PassAndPlaySetup : NavKey
 
 @Serializable
+data object VsBotsSetup : NavKey
+
+@Serializable
 data class Game(
     val players: List<PlayerSetupConfig>,
+    val mode: MatchMode = MatchMode.PASS_AND_PLAY,
     val matchNonce: Long,
 ) : NavKey
 

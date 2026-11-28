@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -40,6 +41,7 @@ import ludo.app.ui.board.TokenMarkerSwatch
 @Composable
 fun HomeScreen(
     onPassAndPlayClick: () -> Unit,
+    onPlayVsBotsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -122,11 +124,24 @@ fun HomeScreen(
                     }
                 }
 
-                StubMenuButton(
-                    title = "Play vs Bots",
-                    subtitle = "Coming in M4",
-                    onClick = { showComingSoon("Play vs Bots", "M4") },
-                )
+                FilledTonalButton(
+                    onClick = onPlayVsBotsClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 56.dp),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "Play vs Bots",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "2 to 4 players • Easy, Medium, Hard",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
 
                 StubMenuButton(
                     title = "Resume Match",

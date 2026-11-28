@@ -20,23 +20,52 @@ class SimHarnessTest {
                 "--games", "500",
                 "--arms=5",
                 "--seats", "3",
-                "--bots", "greedy,random,greedy",
+                "--bots", "easy,medium,hard",
                 "--seed", "42",
                 "--rotate-seats",
                 "--assert-invariants",
                 "--assert-symmetry",
                 "--max-turns", "2500",
+                "--threads", "2",
+                "--benchmark-hard-samples", "25",
             ),
         )
         assertEquals(500, cfg.games)
         assertEquals(5, cfg.arms)
         assertEquals(3, cfg.seats)
-        assertEquals(listOf("greedy", "random", "greedy"), cfg.bots)
+        assertEquals(listOf("easy", "medium", "hard"), cfg.bots)
         assertEquals(42L, cfg.seed)
         assertTrue(cfg.rotateSeats)
         assertTrue(cfg.assertInvariants)
         assertTrue(cfg.assertSymmetry)
         assertEquals(2500, cfg.maxTurns)
+        assertEquals(2, cfg.threads)
+        assertEquals(25, cfg.benchmarkHardSamples)
+    }
+
+    @Test
+    fun aiTiersAreDeterministicAcrossThreadCountsAndRespectInvariants() {
+        val singleCfg = SimConfig(
+            games = 24,
+            arms = 4,
+            seats = 4,
+            bots = listOf("hard", "medium", "easy", "greedy"),
+            seed = 77L,
+            rotateSeats = true,
+            assertInvariants = true,
+            threads = 1,
+        )
+        val multiCfg = singleCfg.copy(threads = 4)
+        val r1 = SimulationRunner.run(singleCfg)
+        val r2 = SimulationRunner.run(multiCfg)
+
+        assertTrue(r1.passed)
+        assertEquals(0, r1.invariantViolations)
+        assertEquals(r1.seatWins.toList(), r2.seatWins.toList())
+        assertEquals(r1.botWins.toList(), r2.botWins.toList())
+        assertEquals(r1.avgTurns, r2.avgTurns, 1e-9)
+        assertEquals(r1.avgCaptures, r2.avgCaptures, 1e-9)
+        assertEquals(r1.hardSearchStats, r2.hardSearchStats)
     }
 
     @Test

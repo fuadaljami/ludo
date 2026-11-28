@@ -5,11 +5,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.security.SecureRandom
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.max
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,9 +22,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import ludo.ai.AiTier
+import ludo.ai.AiWeights
+import ludo.ai.Bot
+import ludo.ai.BotRng
+import ludo.ai.HardBot
+import ludo.ai.SoftmaxBot
+import ludo.ai.createBot
+import ludo.app.data.GameSaveRecord
+import ludo.app.data.GameSaveRepository
+import ludo.app.data.InMemoryGameSaveRepository
 import ludo.app.model.AnimationSpeed
-import ludo.app.model.LudoColor
+import ludo.app.model.MatchMode
 import ludo.app.model.MatchResultsNav
+import ludo.app.model.PlayerController
 import ludo.app.model.PlayerSetupConfig
 import ludo.app.model.PlayerStandingNav
 import ludo.app.model.PlayerUiInfo
@@ -59,6 +74,8 @@ data class AnimationTimings(
     val forfeitCueMs: Long,
     val victoryCueMs: Long,
     val autoPlayDelayMs: Long,
+    val botRollDelayMs: Long = 160L,
+    val botMoveDelayMs: Long = 500L,
 ) {
     companion object {
         val Normal = AnimationTimings(
@@ -74,6 +91,8 @@ data class AnimationTimings(
             forfeitCueMs = 420L,
             victoryCueMs = 360L,
             autoPlayDelayMs = 240L,
+            botRollDelayMs = 160L,
+            botMoveDelayMs = 500L,
         )
 
         val Fast = AnimationTimings(
@@ -89,6 +108,8 @@ data class AnimationTimings(
             forfeitCueMs = 210L,
             victoryCueMs = 180L,
             autoPlayDelayMs = 120L,
+            botRollDelayMs = 80L,
+            botMoveDelayMs = 420L,
         )
     }
 }
@@ -103,6 +124,7 @@ data class GameUiState(
     val isRollingDice: Boolean = false,
     val isPlayingEvents: Boolean = false,
     val isAutoPlaying: Boolean = false,
+    val isBotThinking: Boolean = false,
     val activeHop: TokenHopAnimation? = null,
     val captureEffect: CaptureEffectUi? = null,
     val statusBanner: String = "",
@@ -115,8 +137,17 @@ data class GameUiState(
     val totalTurns: Int = 1,
     val totalCaptures: Int = 0,
 ) {
+    val isHumanTurn: Boolean
+        get() = players.getOrNull(snapshot.currentSeat)?.controller is PlayerController.Human
+
     val isInputLocked: Boolean
-        get() = isPlayingEvents || isAutoPlaying || isPaused || showResults || snapshot.phase == GamePhase.GameOver
+        get() = !isHumanTurn ||
+            isPlayingEvents ||
+            isAutoPlaying ||
+            isBotThinking ||
+            isPaused ||
+            showResults ||
+            snapshot.phase == GamePhase.GameOver
 
     val canRoll: Boolean
         get() = !isInputLocked && snapshot.phase == GamePhase.AwaitingRoll
@@ -131,6 +162,7 @@ data class GameUiState(
 private data class PlaybackBatch(
     val events: List<GameEvent>,
     val targetSnapshot: GameSnapshot,
+    val matchGeneration: Long,
     val turnDelta: Int = events.count { it is GameEvent.TurnPassed },
     val captureDelta: Int = events.count { it is GameEvent.TokenCaptured },
 )
@@ -141,50 +173,105 @@ private data class EngineStepResult(
 )
 
 /**
- * Owns [LudoEngine] for a local Pass-and-Play match, runs all engine calls off the main thread,
- * exposes an immutable [StateFlow]<[GameUiState]>, and plays [GameEvent] lists through a single
- * coroutine event-queue player.
+ * Owns [LudoEngine] for a local Pass-and-Play or Play-vs-Bots match, runs all engine calls and bot
+ * decisions off the main thread, guards `mutate -> persist -> emit` behind a single [Mutex] +
+ * [NonCancellable], exposes an immutable [StateFlow]<[GameUiState]>, and replays [GameEvent] lists
+ * through a single coroutine event-queue player.
  */
 class GameViewModel(
     private val playerConfigs: List<PlayerSetupConfig>,
+    private val mode: MatchMode = MatchMode.PASS_AND_PLAY,
     private val rules: RulesConfig = RulesConfig(),
     private val seedFactory: () -> Long = { SecureRandom().nextLong() },
     private val engineDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val normalTimings: AnimationTimings = AnimationTimings.Normal,
     private val fastTimings: AnimationTimings = AnimationTimings.Fast,
+    private val saveRepository: GameSaveRepository = InMemoryGameSaveRepository(),
+    private val aiWeights: AiWeights = AiWeights.DEFAULT,
+    initialSave: GameSaveRecord? = null,
     initialReduceMotion: Boolean = false,
 ) : ViewModel() {
 
     private val boardSpec = BoardSpec(4)
-    private val seatArms = defaultSeatArms(boardSpec.arms, playerConfigs.size)
+    private val seatArms = initialSave?.engineSave?.seatArms?.toList()
+        ?: defaultSeatArms(boardSpec.arms, playerConfigs.size)
     private val players: List<PlayerUiInfo> = playerConfigs.mapIndexed { seat, config ->
         PlayerUiInfo(
             seat = seat,
             arm = seatArms[seat],
             name = config.name.ifBlank { "Player ${seat + 1}" },
             color = config.color,
+            controller = config.controller,
         )
     }
 
     private val engineMutex = Mutex()
-    private var engine: LudoEngine = createEngine()
+    private var engine: LudoEngine = if (initialSave != null) {
+        LudoEngine.restore(initialSave.engineSave)
+    } else {
+        createEngine()
+    }
+    private val botRngStates: Array<Long?> = Array(playerConfigs.size) { seat ->
+        val ctrl = playerConfigs[seat].controller
+        if (ctrl is PlayerController.Bot) {
+            initialSave?.botRngStates?.getOrNull(seat) ?: seedFactory()
+        } else {
+            null
+        }
+    }
+    private val hardBotsBySeat: Array<HardBot?> = Array(playerConfigs.size) { seat ->
+        val ctrl = playerConfigs[seat].controller
+        if (ctrl is PlayerController.Bot && ctrl.difficulty.aiTier == AiTier.HARD) {
+            HardBot(
+                weights = aiWeights,
+                maxLeafNodes = HardBot.DEFAULT_MAX_LEAF_NODES,
+                timeLimitMs = HardBot.DEFAULT_APP_TIME_LIMIT_MS,
+            )
+        } else {
+            null
+        }
+    }
+
+    // Authoritative turn/capture counters guarded by engineMutex for persistence.
+    private var engineTotalTurns: Int = initialSave?.totalTurns ?: 1
+    private var engineTotalCaptures: Int = initialSave?.totalCaptures ?: 0
+
+    @Volatile
+    private var stateVersion: Long = 0L
+
+    @Volatile
+    private var currentMatchGeneration: Long = 0L
+
+    @Volatile
+    private var isPausedFlag: Boolean = false
+
+    @Volatile
+    private var isInForeground: Boolean = true
 
     private val playbackChannel = Channel<PlaybackBatch>(Channel.UNLIMITED)
     private var activePlaybackJob: Job? = null
     private var autoPlayJob: Job? = null
-    private var isInForeground: Boolean = true
+    private var botTurnJob: Job? = null
     private var engineActionInFlight: Boolean = false
     private var latestSnapshot: GameSnapshot = engine.snapshot()
     private var pendingTurnDelta: Int = 0
     private var pendingCaptureDelta: Int = 0
 
     private val _uiState = MutableStateFlow(
-        initialUiState(latestSnapshot, initialReduceMotion)
+        initialUiState(
+            snapshot = latestSnapshot,
+            reduceMotion = initialReduceMotion,
+            totalTurns = engineTotalTurns,
+            totalCaptures = engineTotalCaptures,
+        ),
     )
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
 
     init {
         startEventQueuePlayer()
+        viewModelScope.launch {
+            scheduleNextAutomation()
+        }
     }
 
     private fun createEngine(): LudoEngine =
@@ -195,20 +282,29 @@ class GameViewModel(
             dice = SplitMix64Dice(seedFactory()),
         )
 
-    private fun initialUiState(snapshot: GameSnapshot, reduceMotion: Boolean): GameUiState =
+    private fun initialUiState(
+        snapshot: GameSnapshot,
+        reduceMotion: Boolean,
+        totalTurns: Int = 1,
+        totalCaptures: Int = 0,
+    ): GameUiState =
         GameUiState(
             players = players,
             snapshot = snapshot,
             displayedTokenSteps = snapshot.tokenSteps,
             displayedCurrentSeat = snapshot.currentSeat,
             displayedFinishedSeats = snapshot.finishedSeats,
-            statusBanner = "${players[snapshot.currentSeat].name}'s turn — Roll the dice",
+            diceValue = snapshot.pendingRoll,
+            statusBanner = settledBanner(snapshot),
             reduceMotion = reduceMotion,
+            totalTurns = totalTurns,
+            totalCaptures = totalCaptures,
         )
 
     private fun startEventQueuePlayer() {
         viewModelScope.launch {
             for (batch in playbackChannel) {
+                if (batch.matchGeneration != currentMatchGeneration) continue
                 latestSnapshot = batch.targetSnapshot
                 pendingTurnDelta = batch.turnDelta
                 pendingCaptureDelta = batch.captureDelta
@@ -225,7 +321,9 @@ class GameViewModel(
                         activePlaybackJob = null
                     }
                 }
-                maybeScheduleAutoPlay()
+                if (batch.matchGeneration == currentMatchGeneration) {
+                    scheduleNextAutomation()
+                }
             }
         }
     }
@@ -241,13 +339,20 @@ class GameViewModel(
 
         viewModelScope.launch {
             try {
-                val result = withContext(engineDispatcher) {
+                withContext(engineDispatcher) {
                     engineMutex.withLock {
-                        val events = engine.roll()
-                        EngineStepResult(events, engine.snapshot())
+                        if (isPausedFlag ||
+                            engine.phase != GamePhase.AwaitingRoll ||
+                            !isHumanSeat(engine.currentSeat)
+                        ) {
+                            return@withLock
+                        }
+                        withContext(NonCancellable) {
+                            val events = engine.roll()
+                            commitMutationLocked(events)
+                        }
                     }
                 }
-                playbackChannel.send(PlaybackBatch(result.events, result.snapshot))
             } finally {
                 engineActionInFlight = false
             }
@@ -295,7 +400,9 @@ class GameViewModel(
 
     fun playMove(move: Move) {
         val current = _uiState.value
-        if (current.isPaused || current.showResults || current.isPlayingEvents || engineActionInFlight) return
+        if (!current.isHumanTurn || current.isPaused || current.showResults || current.isPlayingEvents || engineActionInFlight) {
+            return
+        }
         if (current.snapshot.phase != GamePhase.AwaitingMove) return
 
         engineActionInFlight = true
@@ -305,13 +412,20 @@ class GameViewModel(
 
         viewModelScope.launch {
             try {
-                val result = withContext(engineDispatcher) {
+                withContext(engineDispatcher) {
                     engineMutex.withLock {
-                        val events = engine.play(move)
-                        EngineStepResult(events, engine.snapshot())
+                        if (isPausedFlag ||
+                            engine.phase != GamePhase.AwaitingMove ||
+                            !isHumanSeat(engine.currentSeat)
+                        ) {
+                            return@withLock
+                        }
+                        withContext(NonCancellable) {
+                            val events = engine.play(move)
+                            commitMutationLocked(events)
+                        }
                     }
                 }
-                playbackChannel.send(PlaybackBatch(result.events, result.snapshot))
             } finally {
                 engineActionInFlight = false
             }
@@ -319,13 +433,24 @@ class GameViewModel(
     }
 
     fun setPaused(paused: Boolean) {
+        isPausedFlag = paused
         if (paused) {
+            stateVersion++
             autoPlayJob?.cancel()
             autoPlayJob = null
-            _uiState.update { it.copy(isPaused = true, isAutoPlaying = false, disambiguation = null) }
+            botTurnJob?.cancel()
+            botTurnJob = null
+            _uiState.update {
+                it.copy(
+                    isPaused = true,
+                    isAutoPlaying = false,
+                    isBotThinking = false,
+                    disambiguation = null,
+                )
+            }
         } else {
             _uiState.update { it.copy(isPaused = false) }
-            maybeScheduleAutoPlay()
+            scheduleNextAutomation()
         }
     }
 
@@ -336,7 +461,7 @@ class GameViewModel(
     fun setAutoPlaySingleMove(enabled: Boolean) {
         _uiState.update { it.copy(autoPlaySingleMove = enabled) }
         if (enabled) {
-            maybeScheduleAutoPlay()
+            scheduleNextAutomation()
         } else {
             autoPlayJob?.cancel()
             autoPlayJob = null
@@ -351,32 +476,54 @@ class GameViewModel(
     fun restartMatch() {
         autoPlayJob?.cancel()
         autoPlayJob = null
+        botTurnJob?.cancel()
+        botTurnJob = null
         activePlaybackJob?.cancel()
         activePlaybackJob = null
-        while (playbackChannel.tryReceive().isSuccess) {
-            // Drain any pending event batches from the prior match.
-        }
+        isPausedFlag = false
+        currentMatchGeneration++
+        stateVersion++
 
         viewModelScope.launch {
             val freshSnapshot = withContext(engineDispatcher) {
                 engineMutex.withLock {
-                    engine = createEngine()
-                    engine.snapshot()
+                    withContext(NonCancellable) {
+                        stateVersion++
+                        engine = createEngine()
+                        for (seat in playerConfigs.indices) {
+                            botRngStates[seat] = if (playerConfigs[seat].controller is PlayerController.Bot) {
+                                seedFactory()
+                            } else {
+                                null
+                            }
+                            hardBotsBySeat[seat]?.resetStats()
+                        }
+                        engineTotalTurns = 1
+                        engineTotalCaptures = 0
+                        saveRepository.clear()
+                        engine.snapshot()
+                    }
                 }
             }
             latestSnapshot = freshSnapshot
+            pendingTurnDelta = 0
+            pendingCaptureDelta = 0
             val prev = _uiState.value
             _uiState.value = initialUiState(freshSnapshot, prev.reduceMotion).copy(
                 animationSpeed = prev.animationSpeed,
                 autoPlaySingleMove = prev.autoPlaySingleMove,
             )
+            scheduleNextAutomation()
         }
     }
 
     fun onAppBackgrounded() {
         isInForeground = false
+        stateVersion++
         autoPlayJob?.cancel()
         autoPlayJob = null
+        botTurnJob?.cancel()
+        botTurnJob = null
         val job = activePlaybackJob
         if (job != null && job.isActive) {
             job.cancel()
@@ -388,7 +535,7 @@ class GameViewModel(
     fun onAppForegrounded() {
         isInForeground = true
         fastForwardToLatestSnapshot()
-        maybeScheduleAutoPlay()
+        scheduleNextAutomation()
     }
 
     fun buildMatchResults(): MatchResultsNav {
@@ -414,8 +561,55 @@ class GameViewModel(
             standings = standings,
             totalTurns = _uiState.value.totalTurns,
             totalCaptures = _uiState.value.totalCaptures,
+            mode = mode,
         )
     }
+
+    override fun onCleared() {
+        autoPlayJob?.cancel()
+        botTurnJob?.cancel()
+        super.onCleared()
+    }
+
+    /**
+     * Must be called inside `engineMutex.withLock` and `withContext(NonCancellable)`.
+     * Updates counters, persists via [saveRepository] (clearing on [GamePhase.GameOver]),
+     * and emits the [PlaybackBatch] to [playbackChannel].
+     */
+    private suspend fun commitMutationLocked(events: List<GameEvent>): GameSnapshot {
+        val snap = engine.snapshot()
+        stateVersion++
+        engineTotalTurns += events.count { it is GameEvent.TurnPassed }
+        engineTotalCaptures += events.count { it is GameEvent.TokenCaptured }
+
+        if (snap.phase == GamePhase.GameOver) {
+            saveRepository.clear()
+        } else {
+            saveRepository.save(
+                GameSaveRecord(
+                    schemaVersion = 1,
+                    engineSave = engine.save(),
+                    mode = mode,
+                    players = playerConfigs,
+                    botRngStates = botRngStates.toList(),
+                    totalTurns = engineTotalTurns,
+                    totalCaptures = engineTotalCaptures,
+                ),
+            )
+        }
+
+        playbackChannel.trySend(
+            PlaybackBatch(
+                events = events,
+                targetSnapshot = snap,
+                matchGeneration = currentMatchGeneration,
+            ),
+        )
+        return snap
+    }
+
+    private fun isHumanSeat(seat: Int): Boolean =
+        players.getOrNull(seat)?.controller is PlayerController.Human
 
     private fun currentTimings(): AnimationTimings =
         when (_uiState.value.animationSpeed) {
@@ -640,6 +834,7 @@ class GameViewModel(
         val current = _uiState.value
         val needsReconcile = current.isPlayingEvents ||
             current.isRollingDice ||
+            current.isBotThinking ||
             current.activeHop != null ||
             current.captureEffect != null ||
             current.displayedTokenSteps != snap.tokenSteps ||
@@ -664,6 +859,7 @@ class GameViewModel(
                 isRollingDice = false,
                 isPlayingEvents = false,
                 isAutoPlaying = false,
+                isBotThinking = false,
                 activeHop = null,
                 captureEffect = null,
                 disambiguation = null,
@@ -691,6 +887,7 @@ class GameViewModel(
                 isRollingDice = false,
                 isPlayingEvents = false,
                 isAutoPlaying = false,
+                isBotThinking = false,
                 activeHop = null,
                 captureEffect = null,
                 disambiguation = null,
@@ -702,39 +899,202 @@ class GameViewModel(
         }
     }
 
-    private fun maybeScheduleAutoPlay() {
+    private fun scheduleNextAutomation() {
         val current = _uiState.value
         if (!isInForeground) return
-        if (!current.autoPlaySingleMove || current.isPaused || current.isPlayingEvents || current.showResults) return
+        if (current.isPaused || current.isPlayingEvents || current.showResults || engineActionInFlight) return
         val snap = current.snapshot
-        if (snap.phase != GamePhase.AwaitingMove || snap.legalMoves.size != 1) return
+        if (snap.phase == GamePhase.GameOver) return
+
+        val seat = snap.currentSeat
+        val controller = players.getOrNull(seat)?.controller ?: return
+        when (controller) {
+            is PlayerController.Bot -> scheduleBotTurn(snap, seat, controller)
+            PlayerController.Human -> scheduleHumanAutoPlay(current, snap)
+        }
+    }
+
+    private fun scheduleHumanAutoPlay(current: GameUiState, snap: GameSnapshot) {
+        if (!current.autoPlaySingleMove) return
+        if (snap.phase != GamePhase.AwaitingMove || snap.legalMoves.isEmpty()) return
         if (autoPlayJob?.isActive == true) return
 
-        val singleMove = snap.legalMoves.single()
+        val sharedSteps = snap.tokenSteps[snap.legalMoves[0].token]
+        if (!snap.legalMoves.all { snap.tokenSteps[it.token] == sharedSteps }) return
+
+        val chosenMove = snap.legalMoves.minBy { it.token }
         val delayMs = if (current.reduceMotion) 0L else currentTimings().autoPlayDelayMs
 
         autoPlayJob = viewModelScope.launch {
             _uiState.update { it.copy(isAutoPlaying = true) }
             if (delayMs > 0L) delay(delayMs)
             val latest = _uiState.value
+            val latestMoves = latest.snapshot.legalMoves
+            val stillSameSteps = latestMoves.isNotEmpty() &&
+                latestMoves.all { latest.snapshot.tokenSteps[it.token] == sharedSteps } &&
+                latestMoves.minByOrNull { it.token } == chosenMove
             if (isInForeground &&
                 !latest.isPaused &&
                 latest.autoPlaySingleMove &&
+                latest.isHumanTurn &&
                 latest.snapshot.phase == GamePhase.AwaitingMove &&
-                latest.snapshot.legalMoves == listOf(singleMove)
+                stillSameSteps
             ) {
                 _uiState.update { it.copy(isAutoPlaying = false) }
-                playMove(singleMove)
+                playMove(chosenMove)
             } else {
                 _uiState.update { it.copy(isAutoPlaying = false) }
             }
         }
     }
 
+    private fun scheduleBotTurn(
+        snap: GameSnapshot,
+        seat: Int,
+        controller: PlayerController.Bot,
+    ) {
+        if (botTurnJob?.isActive == true) return
+        val capturedVersion = stateVersion
+        val timings = currentTimings()
+
+        botTurnJob = viewModelScope.launch {
+            var emittedBatch = false
+            try {
+                when (snap.phase) {
+                    GamePhase.AwaitingRoll -> {
+                        val rollDelayMs = if (_uiState.value.reduceMotion) 0L else timings.botRollDelayMs
+                        if (rollDelayMs > 0L) delay(rollDelayMs)
+                        ensureActive()
+
+                        _uiState.update { it.copy(isPlayingEvents = true, disambiguation = null) }
+                        withContext(engineDispatcher) {
+                            engineMutex.withLock {
+                                if (stateVersion != capturedVersion ||
+                                    isPausedFlag ||
+                                    !isInForeground ||
+                                    engine.phase != GamePhase.AwaitingRoll ||
+                                    engine.currentSeat != seat
+                                ) {
+                                    return@withLock
+                                }
+                                withContext(NonCancellable) {
+                                    val events = engine.roll()
+                                    commitMutationLocked(events)
+                                    emittedBatch = true
+                                }
+                            }
+                        }
+                    }
+
+                    GamePhase.AwaitingMove -> {
+                        val pendingRoll = snap.pendingRoll ?: return@launch
+                        _uiState.update { it.copy(isBotThinking = true) }
+
+                        val initialRngState = withContext(engineDispatcher) {
+                            engineMutex.withLock {
+                                if (stateVersion != capturedVersion ||
+                                    isPausedFlag ||
+                                    !isInForeground ||
+                                    engine.phase != GamePhase.AwaitingMove ||
+                                    engine.currentSeat != seat
+                                ) {
+                                    null
+                                } else {
+                                    botRngStates[seat] ?: 0L
+                                }
+                            }
+                        } ?: return@launch
+
+                        val tempRng = BotRng(initialRngState)
+                        val bot: Bot = when (controller.difficulty.aiTier) {
+                            AiTier.HARD -> hardBotsBySeat[seat] ?: createBot(
+                                tier = AiTier.HARD,
+                                rng = tempRng,
+                                weights = aiWeights,
+                                timeLimitMs = HardBot.DEFAULT_APP_TIME_LIMIT_MS,
+                            )
+                            AiTier.EASY -> SoftmaxBot(
+                                includeSafetyAndRisk = false,
+                                temperature = aiWeights.easyTemperature,
+                                rng = tempRng,
+                                weights = aiWeights,
+                            )
+                            AiTier.MEDIUM -> SoftmaxBot(
+                                includeSafetyAndRisk = true,
+                                temperature = aiWeights.mediumTemperature,
+                                rng = tempRng,
+                                weights = aiWeights,
+                            )
+                        }
+
+                        val searchStartMark = TimeSource.Monotonic.markNow()
+                        val chosenMove = withContext(engineDispatcher) {
+                            bot.chooseMove(snap, pendingRoll, snap.legalMoves)
+                        }
+                        val elapsedMs = searchStartMark.elapsedNow().inWholeMilliseconds
+                        ensureActive()
+
+                        val targetDelayMs = if (_uiState.value.reduceMotion) 0L else timings.botMoveDelayMs
+                        val remainingDelayMs = max(0L, targetDelayMs - elapsedMs)
+                        if (remainingDelayMs > 0L) delay(remainingDelayMs)
+                        ensureActive()
+
+                        _uiState.update { it.copy(isBotThinking = false, isPlayingEvents = true, disambiguation = null) }
+                        withContext(engineDispatcher) {
+                            engineMutex.withLock {
+                                if (stateVersion != capturedVersion ||
+                                    isPausedFlag ||
+                                    !isInForeground ||
+                                    engine.phase != GamePhase.AwaitingMove ||
+                                    engine.currentSeat != seat
+                                ) {
+                                    return@withLock
+                                }
+                                withContext(NonCancellable) {
+                                    botRngStates[seat] = tempRng.state
+                                    val events = engine.play(chosenMove)
+                                    commitMutationLocked(events)
+                                    emittedBatch = true
+                                }
+                            }
+                        }
+                    }
+
+                    GamePhase.GameOver -> Unit
+                }
+            } finally {
+                if (botTurnJob === coroutineContext[Job]) {
+                    botTurnJob = null
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        isBotThinking = false,
+                        isPlayingEvents = if (emittedBatch) state.isPlayingEvents else false,
+                    )
+                }
+                scheduleNextAutomation()
+            }
+        }
+    }
+
     private fun settledBanner(snapshot: GameSnapshot): String =
         when (snapshot.phase) {
-            GamePhase.AwaitingRoll -> "${players[snapshot.currentSeat].name}'s turn — Roll the dice"
-            GamePhase.AwaitingMove -> "${players[snapshot.currentSeat].name} rolled ${snapshot.pendingRoll} — Choose a token"
+            GamePhase.AwaitingRoll -> {
+                val player = players[snapshot.currentSeat]
+                if (player.controller is PlayerController.Bot) {
+                    "${player.name}'s turn..."
+                } else {
+                    "${player.name}'s turn — Roll the dice"
+                }
+            }
+            GamePhase.AwaitingMove -> {
+                val player = players[snapshot.currentSeat]
+                if (player.controller is PlayerController.Bot) {
+                    "${player.name} rolled ${snapshot.pendingRoll}"
+                } else {
+                    "${player.name} rolled ${snapshot.pendingRoll} — Choose a token"
+                }
+            }
             GamePhase.GameOver -> {
                 val winner = snapshot.finishedSeats.firstOrNull() ?: snapshot.currentSeat
                 "${players[winner].name} wins!"
