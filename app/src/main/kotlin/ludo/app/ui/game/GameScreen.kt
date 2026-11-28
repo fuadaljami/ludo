@@ -3,6 +3,8 @@ package ludo.app.ui.game
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,8 +19,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -37,8 +41,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,13 +58,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ludo.app.model.AnimationSpeed
 import ludo.app.model.BoardTheme
 import ludo.app.model.MatchResultsNav
+import ludo.app.model.PlayerUiInfo
+import ludo.app.model.possessiveTurnLabel
 import ludo.app.ui.board.BoardThemePalette
 import ludo.app.ui.board.DiceControlButton
 import ludo.app.ui.board.LudoBoard
+import ludo.app.ui.board.PhysicalDiceFaceCanvas
 import ludo.app.ui.board.PlayerHudChip
 import ludo.app.ui.board.TokenMarkerSwatch
 import ludo.app.ui.board.canUseInYardHud
 import ludo.app.ui.board.createBoardGeometry
+import ludo.app.ui.components.CrownIcon
+import ludo.app.ui.components.Game3DIconButton
+import ludo.app.ui.components.PauseBarsIcon
+import ludo.app.ui.components.SoundSpeakerIcon
+import ludo.app.ui.components.ThemedAppBackdrop
 import ludo.engine.GamePhase
 
 @Composable
@@ -98,142 +116,191 @@ fun GameScreen(
         viewModel.setPaused(true)
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = themePalette.backdropColor.copy(alpha = 0.14f),
-        contentWindowInsets = WindowInsets.safeDrawing,
-    ) { innerPadding ->
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-                .padding(10.dp),
-        ) {
-            val density = LocalDensity.current
-            val isLandscape = maxWidth > maxHeight
-            val arms = uiState.snapshot.board.arms
+    val leaderPlayer = uiState.players.getOrNull(uiState.leaderSeat) ?: uiState.players.first()
 
-            if (isLandscape) {
-                val maxBoardSquare = minOf(maxHeight, (maxWidth - 220.dp).coerceAtLeast(200.dp))
-                val candidateSizePx = with(density) { maxBoardSquare.toPx() }.coerceAtLeast(120f)
-                val probeGeom = remember(arms, candidateSizePx) { createBoardGeometry(arms, candidateSizePx) }
-                val useInYard = canUseInYardHud(probeGeom, density.density)
+    ThemedAppBackdrop(palette = themePalette, modifier = modifier) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets.safeDrawing,
+        ) { innerPadding ->
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                val density = LocalDensity.current
+                val isLandscape = maxWidth > maxHeight
+                val arms = uiState.snapshot.board.arms
 
-                val sidePanelReserve = if (useInYard) {
-                    (maxWidth * 0.28f).coerceIn(210.dp, 300.dp)
-                } else {
-                    (maxWidth * 0.42f).coerceIn(260.dp, 380.dp)
-                }
-                val boardMaxSide = minOf(maxHeight, (maxWidth - sidePanelReserve - 12.dp).coerceAtLeast(220.dp))
-                val boardSizePx = with(density) { boardMaxSide.toPx() }.coerceAtLeast(120f)
-                val finalGeom = remember(arms, boardSizePx) { createBoardGeometry(arms, boardSizePx) }
-                val finalUseInYard = canUseInYardHud(finalGeom, density.density)
+                if (isLandscape) {
+                    val maxBoardSquare = minOf(maxHeight, (maxWidth - 224.dp).coerceAtLeast(200.dp))
+                    val candidateSizePx = with(density) { maxBoardSquare.toPx() }.coerceAtLeast(120f)
+                    val probeGeom = remember(arms, candidateSizePx) { createBoardGeometry(arms, candidateSizePx) }
+                    val useInYard = canUseInYardHud(probeGeom, density.density)
 
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        LudoBoard(
-                            uiState = uiState,
-                            boardSizePx = boardSizePx,
-                            useInYardHud = finalUseInYard,
-                            onRoll = viewModel::rollDice,
-                            onBoardTap = viewModel::onBoardTap,
-                            onSelectDisambiguatedMove = viewModel::playMove,
-                            onDismissDisambiguation = viewModel::dismissDisambiguation,
-                        )
+                    val sidePanelReserve = if (useInYard) {
+                        (maxWidth * 0.30f).coerceIn(220.dp, 310.dp)
+                    } else {
+                        (maxWidth * 0.42f).coerceIn(260.dp, 380.dp)
                     }
+                    val boardMaxSide = minOf(maxHeight - 8.dp, (maxWidth - sidePanelReserve - 14.dp).coerceAtLeast(220.dp))
+                    val boardSizePx = with(density) { boardMaxSide.toPx() }.coerceAtLeast(120f)
+                    val finalGeom = remember(arms, boardSizePx) { createBoardGeometry(arms, boardSizePx) }
+                    val finalUseInYard = canUseInYardHud(finalGeom, density.density)
 
-                    Column(
-                        modifier = Modifier
-                            .widthIn(min = 210.dp, max = sidePanelReserve)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TopActionRow(
-                            onPause = { viewModel.setPaused(true) },
-                            turnCount = uiState.totalTurns,
-                            themeName = uiState.boardTheme.displayName,
-                        )
-                        StatusBannerCard(uiState = uiState)
-                        if (!finalUseInYard) {
-                            PlayerHudStrip(uiState = uiState, twoColumnGrid = true)
-                            Spacer(modifier = Modifier.weight(1f, fill = false))
-                            ActiveDicePanel(
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LudoBoard(
                                 uiState = uiState,
+                                boardSizePx = boardSizePx,
+                                useInYardHud = finalUseInYard,
                                 onRoll = viewModel::rollDice,
+                                onBoardTap = viewModel::onBoardTap,
+                                onSelectDisambiguatedMove = viewModel::playMove,
+                                onDismissDisambiguation = viewModel::dismissDisambiguation,
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .widthIn(min = 216.dp, max = sidePanelReserve)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            TopGameHeaderRow(
+                                leaderPlayer = leaderPlayer,
+                                soundEnabled = uiState.soundEnabled,
+                                palette = themePalette,
+                                reduceMotion = uiState.reduceMotion,
+                                onPause = { viewModel.setPaused(true) },
+                                onToggleSound = { viewModel.setSoundEnabled(!uiState.soundEnabled) },
+                            )
+                            StatusBannerCard(
+                                uiState = uiState,
+                                palette = themePalette,
+                            )
+                            if (!finalUseInYard) {
+                                PlayerHudStrip(uiState = uiState, twoColumnGrid = true)
+                                ActiveDicePanel(
+                                    uiState = uiState,
+                                    palette = themePalette,
+                                    onRoll = viewModel::rollDice,
+                                )
+                            }
+                            Spacer(modifier = Modifier.weight(1f, fill = false))
+                            BottomGameControlsBar(
+                                uiState = uiState,
+                                palette = themePalette,
+                                onToggleSpeed = {
+                                    val next = if (uiState.animationSpeed == AnimationSpeed.NORMAL) {
+                                        AnimationSpeed.FAST
+                                    } else {
+                                        AnimationSpeed.NORMAL
+                                    }
+                                    viewModel.setAnimationSpeed(next)
+                                },
+                                onToggleSound = { viewModel.setSoundEnabled(!uiState.soundEnabled) },
                             )
                         }
                     }
-                }
-            } else {
-                // Portrait: try maximizing board with compact top bar + banner first; fall back if yard is too narrow
-                val compactReservedVertical = 114.dp
-                val wideBoardMaxSide = minOf(maxWidth, (maxHeight - compactReservedVertical).coerceAtLeast(220.dp))
-                val wideBoardSizePx = with(density) { wideBoardMaxSide.toPx() }.coerceAtLeast(120f)
-                val probeGeom = remember(arms, wideBoardSizePx) { createBoardGeometry(arms, wideBoardSizePx) }
-                val useInYard = canUseInYardHud(probeGeom, density.density)
-
-                val boardMaxSide = if (useInYard) {
-                    wideBoardMaxSide
                 } else {
-                    val fallbackReservedVertical = 228.dp
-                    minOf(maxWidth, (maxHeight - fallbackReservedVertical).coerceAtLeast(220.dp))
-                }
-                val boardSizePx = with(density) { boardMaxSide.toPx() }.coerceAtLeast(120f)
+                    // Portrait: reserve space for compact Top Zone (~104 dp) + Bottom Zone (~58 dp)
+                    val standardReservedVertical = 172.dp
+                    val wideBoardMaxSide = minOf(maxWidth - 6.dp, (maxHeight - standardReservedVertical).coerceAtLeast(220.dp))
+                    val wideBoardSizePx = with(density) { wideBoardMaxSide.toPx() }.coerceAtLeast(120f)
+                    val probeGeom = remember(arms, wideBoardSizePx) { createBoardGeometry(arms, wideBoardSizePx) }
+                    val useInYard = canUseInYardHud(probeGeom, density.density)
 
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
+                    val boardMaxSide = if (useInYard) {
+                        wideBoardMaxSide
+                    } else {
+                        val fallbackReservedVertical = 278.dp
+                        minOf(maxWidth - 6.dp, (maxHeight - fallbackReservedVertical).coerceAtLeast(220.dp))
+                    }
+                    val boardSizePx = with(density) { boardMaxSide.toPx() }.coerceAtLeast(120f)
+
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        TopActionRow(
-                            onPause = { viewModel.setPaused(true) },
-                            turnCount = uiState.totalTurns,
-                            themeName = uiState.boardTheme.displayName,
-                        )
-                        if (!useInYard) {
-                            PlayerHudStrip(uiState = uiState, twoColumnGrid = false)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            TopGameHeaderRow(
+                                leaderPlayer = leaderPlayer,
+                                soundEnabled = uiState.soundEnabled,
+                                palette = themePalette,
+                                reduceMotion = uiState.reduceMotion,
+                                onPause = { viewModel.setPaused(true) },
+                                onToggleSound = { viewModel.setSoundEnabled(!uiState.soundEnabled) },
+                            )
+                            if (!useInYard) {
+                                PlayerHudStrip(uiState = uiState, twoColumnGrid = false)
+                            }
+                            StatusBannerCard(
+                                uiState = uiState,
+                                palette = themePalette,
+                            )
                         }
-                        StatusBannerCard(uiState = uiState)
-                    }
 
-                    Box(
-                        modifier = Modifier
-                            .weight(1f, fill = true)
-                            .fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        LudoBoard(
-                            uiState = uiState,
-                            boardSizePx = boardSizePx,
-                            useInYardHud = useInYard,
-                            onRoll = viewModel::rollDice,
-                            onBoardTap = viewModel::onBoardTap,
-                            onSelectDisambiguatedMove = viewModel::playMove,
-                            onDismissDisambiguation = viewModel::dismissDisambiguation,
-                        )
-                    }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f, fill = true)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LudoBoard(
+                                uiState = uiState,
+                                boardSizePx = boardSizePx,
+                                useInYardHud = useInYard,
+                                onRoll = viewModel::rollDice,
+                                onBoardTap = viewModel::onBoardTap,
+                                onSelectDisambiguatedMove = viewModel::playMove,
+                                onDismissDisambiguation = viewModel::dismissDisambiguation,
+                            )
+                        }
 
-                    if (!useInYard) {
-                        ActiveDicePanel(
-                            uiState = uiState,
-                            onRoll = viewModel::rollDice,
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (!useInYard) {
+                                ActiveDicePanel(
+                                    uiState = uiState,
+                                    palette = themePalette,
+                                    onRoll = viewModel::rollDice,
+                                )
+                            }
+                            BottomGameControlsBar(
+                                uiState = uiState,
+                                palette = themePalette,
+                                onToggleSpeed = {
+                                    val next = if (uiState.animationSpeed == AnimationSpeed.NORMAL) {
+                                        AnimationSpeed.FAST
+                                    } else {
+                                        AnimationSpeed.NORMAL
+                                    }
+                                    viewModel.setAnimationSpeed(next)
+                                },
+                                onToggleSound = { viewModel.setSoundEnabled(!uiState.soundEnabled) },
+                            )
+                        }
                     }
                 }
             }
@@ -256,33 +323,231 @@ fun GameScreen(
 }
 
 @Composable
-private fun TopActionRow(
+private fun TopGameHeaderRow(
+    leaderPlayer: PlayerUiInfo,
+    soundEnabled: Boolean,
+    palette: BoardThemePalette,
+    reduceMotion: Boolean,
     onPause: () -> Unit,
-    turnCount: Int,
-    themeName: String,
+    onToggleSound: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column {
+        Game3DIconButton(
+            onClick = onPause,
+            containerColor = palette.hudSurfaceColor,
+            contentColor = palette.hudPrimaryText,
+            lipColor = palette.hudSurfaceLipColor,
+            borderColor = palette.hudSurfaceBorderColor,
+            reduceMotion = reduceMotion,
+            modifier = Modifier.semantics { contentDescription = "Pause" },
+        ) {
+            PauseBarsIcon(tint = palette.hudPrimaryText, size = 20.dp)
+        }
+
+        // Deterministic Leader Pill
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .defaultMinSize(minHeight = 44.dp),
+            shape = RoundedCornerShape(14.dp),
+            color = palette.hudSurfaceColor,
+            border = BorderStroke(1.4.dp, leaderPlayer.color.fillColor.copy(alpha = 0.78f)),
+            shadowElevation = 2.dp,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                CrownIcon(color = Color(0xFFFBBF24), size = 18.dp)
+                Spacer(modifier = Modifier.size(6.dp))
+                TokenMarkerSwatch(color = leaderPlayer.color, sizeDp = 16)
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(
+                    text = "Lead: ${leaderPlayer.name}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.hudPrimaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        Game3DIconButton(
+            onClick = onToggleSound,
+            containerColor = palette.hudSurfaceColor,
+            contentColor = palette.hudPrimaryText,
+            lipColor = palette.hudSurfaceLipColor,
+            borderColor = palette.hudSurfaceBorderColor,
+            reduceMotion = reduceMotion,
+            modifier = Modifier.semantics {
+                contentDescription = if (soundEnabled) "Mute sound" else "Unmute sound"
+            },
+        ) {
+            SoundSpeakerIcon(muted = !soundEnabled, tint = palette.hudPrimaryText, size = 20.dp)
+        }
+    }
+}
+
+@Composable
+private fun StatusBannerCard(
+    uiState: GameUiState,
+    palette: BoardThemePalette,
+) {
+    val activeColor = uiState.activePlayer.color
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics {
+                liveRegion = LiveRegionMode.Polite
+            },
+        shape = RoundedCornerShape(14.dp),
+        color = palette.hudSurfaceColor,
+        border = BorderStroke(1.6.dp, activeColor.fillColor),
+        shadowElevation = 2.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TokenMarkerSwatch(color = activeColor, sizeDp = 18)
             Text(
-                text = "Turn $turnCount",
-                style = MaterialTheme.typography.titleMedium,
+                text = uiState.statusBanner,
+                style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
+                color = palette.hudPrimaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = activeColor.tintColor,
+            ) {
+                Text(
+                    text = "T${uiState.totalTurns}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF1A1C1E),
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomGameControlsBar(
+    uiState: GameUiState,
+    palette: BoardThemePalette,
+    onToggleSpeed: () -> Unit,
+    onToggleSound: () -> Unit,
+) {
+    val isFast = uiState.animationSpeed == AnimationSpeed.FAST
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // Recent Rolls strip (last 3 rolls rendered as mini 3D die faces)
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .defaultMinSize(minHeight = 48.dp),
+            shape = RoundedCornerShape(14.dp),
+            color = palette.hudSurfaceColor,
+            border = BorderStroke(1.3.dp, palette.hudSurfaceBorderColor),
+            shadowElevation = 2.dp,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Rolls",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.hudSecondaryText,
+                )
+                if (uiState.recentRolls.isEmpty()) {
+                    Text(
+                        text = "None yet",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.hudSecondaryText,
+                    )
+                } else {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        uiState.recentRolls.forEach { rollItem ->
+                            val seatColor = uiState.players.getOrNull(rollItem.seat)?.color?.fillColor
+                                ?: palette.dieBorderColor
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(seatColor)
+                                        .border(1.dp, palette.pawnOutlineColor, CircleShape),
+                                )
+                                PhysicalDiceFaceCanvas(
+                                    value = rollItem.value,
+                                    faceColor = palette.dieFaceBackground,
+                                    borderColor = palette.dieBorderColor,
+                                    pipColor = palette.diePipColor,
+                                    lipColor = palette.dieLipColor,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1x / 2x Speed toggle
+        Game3DIconButton(
+            onClick = onToggleSpeed,
+            containerColor = if (isFast) palette.primaryActionColor else palette.hudSurfaceColor,
+            contentColor = if (isFast) palette.onPrimaryActionText else palette.hudPrimaryText,
+            lipColor = if (isFast) palette.primaryActionLipColor else palette.hudSurfaceLipColor,
+            borderColor = if (isFast) palette.primaryActionLipColor else palette.hudSurfaceBorderColor,
+            reduceMotion = uiState.reduceMotion,
+            modifier = Modifier.semantics {
+                contentDescription = "Animation speed ${if (isFast) "2x" else "1x"}"
+            },
+        ) {
             Text(
-                text = themeName,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = if (isFast) "2x" else "1x",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.ExtraBold,
             )
         }
-        OutlinedButton(
-            onClick = onPause,
-            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+
+        // Thumb-friendly Sound toggle
+        Game3DIconButton(
+            onClick = onToggleSound,
+            containerColor = palette.hudSurfaceColor,
+            contentColor = palette.hudPrimaryText,
+            lipColor = palette.hudSurfaceLipColor,
+            borderColor = palette.hudSurfaceBorderColor,
+            reduceMotion = uiState.reduceMotion,
+            modifier = Modifier.semantics {
+                contentDescription = if (uiState.soundEnabled) "Sound on" else "Sound off"
+            },
         ) {
-            Text("Pause")
+            SoundSpeakerIcon(muted = !uiState.soundEnabled, tint = palette.hudPrimaryText, size = 20.dp)
         }
     }
 }
@@ -338,47 +603,22 @@ private fun PlayerHudStrip(
 }
 
 @Composable
-private fun StatusBannerCard(uiState: GameUiState) {
-    val activeColor = uiState.activePlayer.color
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, activeColor.fillColor.copy(alpha = 0.55f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TokenMarkerSwatch(color = activeColor, sizeDp = 16)
-            Text(
-                text = uiState.statusBanner,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
 private fun ActiveDicePanel(
     uiState: GameUiState,
+    palette: BoardThemePalette,
     onRoll: () -> Unit,
 ) {
     val activePlayer = uiState.activePlayer
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.5.dp, activePlayer.color.fillColor.copy(alpha = 0.65f)),
+        color = palette.hudSurfaceColor,
+        border = BorderStroke(1.5.dp, activePlayer.color.fillColor.copy(alpha = 0.78f)),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -393,13 +633,14 @@ private fun ActiveDicePanel(
                         text = activePlayer.name,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        color = palette.hudPrimaryText,
                     )
                     Text(
                         text = when {
                             !uiState.isHumanTurn -> if (uiState.isBotThinking) {
                                 "${activePlayer.name} is thinking..."
                             } else {
-                                "${activePlayer.name}'s turn..."
+                                "${possessiveTurnLabel(activePlayer.name)}..."
                             }
                             uiState.isPlayingEvents || uiState.isAutoPlaying -> "Playing move..."
                             uiState.snapshot.phase == GamePhase.AwaitingRoll -> "Tap Roll to cast the die"
@@ -407,7 +648,7 @@ private fun ActiveDicePanel(
                             else -> "Match complete"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = palette.hudSecondaryText,
                     )
                 }
             }

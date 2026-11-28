@@ -48,6 +48,8 @@ import ludo.app.model.PlayerController
 import ludo.app.model.PlayerSetupConfig
 import ludo.app.model.PlayerStandingNav
 import ludo.app.model.PlayerUiInfo
+import ludo.app.model.possessiveTurnLabel
+import ludo.app.model.winBannerLabel
 import ludo.app.ui.board.BoardGeometry
 import ludo.app.ui.board.TapResolution
 import ludo.app.ui.board.TokenHopAnimation
@@ -70,6 +72,49 @@ data class CaptureEffectUi(
     val victimSeat: Int,
 )
 
+enum class PlayerReaction {
+    CAPTURED_VICTIM,
+    CAPTURED_ATTACKER,
+    PAWN_HOME,
+    ROLLED_SIX,
+}
+
+data class PlayerReactionUi(
+    val seat: Int,
+    val reaction: PlayerReaction,
+    val id: Long,
+)
+
+data class RecentRollUi(
+    val seat: Int,
+    val value: Int,
+    val id: Long,
+)
+
+/**
+ * Computes the current leader seat deterministically:
+ * 1) highest number of tokens home (`perSeatFinishedCounts[seat]`),
+ * 2) highest total steps progressed across all 4 tokens,
+ * 3) lowest seat index as a tie-breaker so the badge never flickers.
+ */
+fun computeLeaderSeat(snapshot: GameSnapshot): Int {
+    val seatCount = snapshot.seatArms.size
+    if (seatCount <= 0) return 0
+    var bestSeat = 0
+    var bestFinished = snapshot.perSeatFinishedCounts[0]
+    var bestSteps = (0 until 4).sumOf { slot -> snapshot.tokenSteps[slot] }
+    for (seat in 1 until seatCount) {
+        val finished = snapshot.perSeatFinishedCounts[seat]
+        val totalSteps = (0 until 4).sumOf { slot -> snapshot.tokenSteps[seat * 4 + slot] }
+        if (finished > bestFinished || (finished == bestFinished && totalSteps > bestSteps)) {
+            bestSeat = seat
+            bestFinished = finished
+            bestSteps = totalSteps
+        }
+    }
+    return bestSeat
+}
+
 data class AnimationTimings(
     val diceRollMs: Long,
     val diceSettleMs: Long,
@@ -83,42 +128,45 @@ data class AnimationTimings(
     val forfeitCueMs: Long,
     val victoryCueMs: Long,
     val autoPlayDelayMs: Long,
-    val botRollDelayMs: Long = 160L,
-    val botMoveDelayMs: Long = 500L,
+    val botRollDelayMs: Long = 140L,
+    val botMoveDelayMs: Long = 320L,
+    val diceSpinSteps: Int = 6,
 ) {
     companion object {
         val Normal = AnimationTimings(
-            diceRollMs = 280L,
-            diceSettleMs = 110L,
+            diceRollMs = 440L,
+            diceSettleMs = 120L,
             yardExitMs = 200L,
             stepHopMs = 135L,
             hopFrames = 8,
             captureMs = 260L,
             finishCueMs = 220L,
-            bonusCueMs = 240L,
+            bonusCueMs = 220L,
             noMoveCueMs = 260L,
             forfeitCueMs = 420L,
             victoryCueMs = 360L,
             autoPlayDelayMs = 240L,
-            botRollDelayMs = 160L,
-            botMoveDelayMs = 500L,
+            botRollDelayMs = 140L,
+            botMoveDelayMs = 320L,
+            diceSpinSteps = 6,
         )
 
         val Fast = AnimationTimings(
-            diceRollMs = 140L,
-            diceSettleMs = 55L,
+            diceRollMs = 250L,
+            diceSettleMs = 70L,
             yardExitMs = 100L,
             stepHopMs = 68L,
             hopFrames = 5,
             captureMs = 130L,
             finishCueMs = 110L,
-            bonusCueMs = 120L,
+            bonusCueMs = 110L,
             noMoveCueMs = 130L,
             forfeitCueMs = 210L,
             victoryCueMs = 180L,
             autoPlayDelayMs = 120L,
-            botRollDelayMs = 80L,
-            botMoveDelayMs = 420L,
+            botRollDelayMs = 70L,
+            botMoveDelayMs = 180L,
+            diceSpinSteps = 5,
         )
 
         /**
@@ -140,6 +188,7 @@ data class AnimationTimings(
             autoPlayDelayMs = 60L,
             botRollDelayMs = 100L,
             botMoveDelayMs = 400L,
+            diceSpinSteps = 0,
         )
     }
 }
@@ -157,6 +206,9 @@ data class GameUiState(
     val isBotThinking: Boolean = false,
     val activeHop: TokenHopAnimation? = null,
     val captureEffect: CaptureEffectUi? = null,
+    val reactions: Map<Int, PlayerReactionUi> = emptyMap(),
+    val recentRolls: List<RecentRollUi> = emptyList(),
+    val leaderSeat: Int = 0,
     val statusBanner: String = "",
     val disambiguation: TapResolution.Disambiguate? = null,
     val soundEnabled: Boolean = true,
@@ -293,6 +345,9 @@ class GameViewModel(
     private var activePlaybackJob: Job? = null
     private var autoPlayJob: Job? = null
     private var botTurnJob: Job? = null
+    private val reactionJobs = HashMap<Int, Job>()
+    private var reactionIdCounter: Long = 0L
+    private var rollIdCounter: Long = 0L
     private var engineActionInFlight: Boolean = false
     private var latestSnapshot: GameSnapshot = engine.snapshot()
     private var pendingTurnDelta: Int = 0
@@ -310,6 +365,7 @@ class GameViewModel(
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
 
     init {
+        soundPlayer.setMuted(!initialSettings.soundEnabled)
         startEventQueuePlayer()
         observeSettings()
         viewModelScope.launch {
@@ -321,6 +377,7 @@ class GameViewModel(
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
                 val wasAutoPlay = _uiState.value.autoPlaySingleMove
+                soundPlayer.setMuted(!settings.soundEnabled)
                 _uiState.update {
                     it.copy(
                         soundEnabled = settings.soundEnabled,
@@ -363,6 +420,7 @@ class GameViewModel(
             displayedCurrentSeat = snapshot.currentSeat,
             displayedFinishedSeats = snapshot.finishedSeats,
             diceValue = snapshot.pendingRoll,
+            leaderSeat = computeLeaderSeat(snapshot),
             statusBanner = settledBanner(snapshot),
             soundEnabled = settings.soundEnabled,
             hapticsEnabled = settings.hapticsEnabled,
@@ -552,6 +610,14 @@ class GameViewModel(
         }
     }
 
+    fun setSoundEnabled(enabled: Boolean) {
+        soundPlayer.setMuted(!enabled)
+        _uiState.update { it.copy(soundEnabled = enabled) }
+        viewModelScope.launch {
+            settingsRepository.setSoundEnabled(enabled)
+        }
+    }
+
     fun setAutoPlaySingleMove(enabled: Boolean) {
         _uiState.update { it.copy(autoPlaySingleMove = enabled) }
         viewModelScope.launch {
@@ -584,6 +650,7 @@ class GameViewModel(
         botTurnJob = null
         activePlaybackJob?.cancel()
         activePlaybackJob = null
+        clearAllReactions()
         isPausedFlag = false
         currentMatchGeneration++
         stateVersion++
@@ -665,6 +732,7 @@ class GameViewModel(
                 name = player.name,
                 color = player.color,
                 finishedCount = snap.perSeatFinishedCounts[seat],
+                controller = player.controller,
             )
         }
         return MatchResultsNav(
@@ -679,8 +747,38 @@ class GameViewModel(
     override fun onCleared() {
         autoPlayJob?.cancel()
         botTurnJob?.cancel()
+        clearAllReactions()
         soundPlayer.release()
         super.onCleared()
+    }
+
+    private fun triggerReaction(seat: Int, reaction: PlayerReaction) {
+        reactionJobs.remove(seat)?.cancel()
+        val id = ++reactionIdCounter
+        val badge = PlayerReactionUi(seat = seat, reaction = reaction, id = id)
+        _uiState.update { state ->
+            state.copy(reactions = state.reactions + (seat to badge))
+        }
+        val durationMs = when {
+            _uiState.value.reduceMotion -> 700L
+            _uiState.value.animationSpeed == AnimationSpeed.FAST -> 900L
+            else -> 1400L
+        }
+        reactionJobs[seat] = viewModelScope.launch {
+            delay(durationMs)
+            _uiState.update { state ->
+                if (state.reactions[seat]?.id == id) {
+                    state.copy(reactions = state.reactions - seat)
+                } else {
+                    state
+                }
+            }
+        }
+    }
+
+    private fun clearAllReactions() {
+        reactionJobs.values.forEach { it.cancel() }
+        reactionJobs.clear()
     }
 
     /**
@@ -769,17 +867,18 @@ class GameViewModel(
             )
         }
 
+        var batchHighlightBanner: String? = null
         try {
             for (event in batch.events) {
                 val timings = currentTimings()
                 when (event) {
                     is GameEvent.DiceRolled -> {
                         playSoundIfEnabled(SoundEffect.DICE_RATTLE)
-                        if (!_uiState.value.reduceMotion && timings.diceRollMs > 0L) {
-                            val spinSteps = 4
+                        val spinSteps = timings.diceSpinSteps
+                        if (!_uiState.value.reduceMotion && timings.diceRollMs > 0L && spinSteps > 0) {
                             val stepDelay = (timings.diceRollMs / spinSteps).coerceAtLeast(0L)
                             for (frame in 0 until spinSteps) {
-                                val previewFace = ((event.value + frame) % 6) + 1
+                                val previewFace = ((event.value + (frame % 5)) % 6) + 1
                                 _uiState.update {
                                     it.copy(
                                         isRollingDice = true,
@@ -790,11 +889,28 @@ class GameViewModel(
                                 if (stepDelay > 0L) delay(stepDelay)
                             }
                         }
+                        val rollEntry = RecentRollUi(
+                            seat = event.seat,
+                            value = event.value,
+                            id = ++rollIdCounter,
+                        )
+                        val rolledText = if (event.value == 6) {
+                            triggerReaction(event.seat, PlayerReaction.ROLLED_SIX)
+                            playSoundIfEnabled(SoundEffect.DICE_SIX)
+                            if (players[event.seat].name.equals("You", ignoreCase = true)) {
+                                "Rolled a 6 — Bonus Roll!"
+                            } else {
+                                "${players[event.seat].name} rolled 6 — Bonus Roll!"
+                            }
+                        } else {
+                            "${players[event.seat].name} rolled ${event.value}"
+                        }
                         _uiState.update {
                             it.copy(
                                 isRollingDice = false,
                                 diceValue = event.value,
-                                statusBanner = "${players[event.seat].name} rolled ${event.value}",
+                                recentRolls = (it.recentRolls + rollEntry).takeLast(3),
+                                statusBanner = rolledText,
                             )
                         }
                         playDiceHapticIfEnabled()
@@ -848,12 +964,20 @@ class GameViewModel(
                         val victimSeat = event.victim / 4
                         val attackerSeat = event.by / 4
                         workingSteps[event.victim] = 0
+                        triggerReaction(victimSeat, PlayerReaction.CAPTURED_VICTIM)
+                        triggerReaction(attackerSeat, PlayerReaction.CAPTURED_ATTACKER)
+                        val captureBanner = if (players[attackerSeat].name.equals("You", ignoreCase = true)) {
+                            "Captured ${players[victimSeat].name}!"
+                        } else {
+                            "${players[attackerSeat].name} captured ${players[victimSeat].name}!"
+                        }
+                        batchHighlightBanner = captureBanner
                         _uiState.update {
                             it.copy(
                                 displayedTokenSteps = workingSteps.toList(),
                                 captureEffect = CaptureEffectUi(event.absSquare, victimSeat),
                                 totalCaptures = it.totalCaptures + 1,
-                                statusBanner = "${players[attackerSeat].name} captured ${players[victimSeat].name}!",
+                                statusBanner = captureBanner,
                             )
                         }
                         playSoundIfEnabled(SoundEffect.CAPTURE)
@@ -864,22 +988,34 @@ class GameViewModel(
 
                     is GameEvent.TokenFinished -> {
                         val seat = event.token / 4
-                        _uiState.update {
-                            it.copy(statusBanner = "${players[seat].name} reached Home!")
+                        triggerReaction(seat, PlayerReaction.PAWN_HOME)
+                        val homeBanner = if (players[seat].name.equals("You", ignoreCase = true)) {
+                            "Reached Home!"
+                        } else {
+                            "${players[seat].name} reached Home!"
                         }
+                        batchHighlightBanner = homeBanner
+                        _uiState.update {
+                            it.copy(statusBanner = homeBanner)
+                        }
+                        playSoundIfEnabled(SoundEffect.PAWN_HOME)
                         if (timings.finishCueMs > 0L) delay(timings.finishCueMs)
                     }
 
                     is GameEvent.BonusRoll -> {
-                        val reasonLabel = when (event.reason) {
-                            BonusReason.SIX -> "Rolled 6"
-                            BonusReason.CAPTURE -> "Capture"
-                            BonusReason.FINISH -> "Home Finish"
+                        val bonusBanner = when (event.reason) {
+                            BonusReason.SIX -> if (players[event.seat].name.equals("You", ignoreCase = true)) {
+                                "Rolled a 6 — Bonus Roll!"
+                            } else {
+                                "${players[event.seat].name} rolled 6 — Bonus Roll!"
+                            }
+                            BonusReason.CAPTURE -> batchHighlightBanner ?: "${players[event.seat].name}: Bonus Roll!"
+                            BonusReason.FINISH -> batchHighlightBanner ?: "Reached Home — Bonus Roll!"
                         }
+                        batchHighlightBanner = bonusBanner
                         _uiState.update {
-                            it.copy(statusBanner = "${players[event.seat].name}: Bonus roll! ($reasonLabel)")
+                            it.copy(statusBanner = bonusBanner)
                         }
-                        playSoundIfEnabled(SoundEffect.BONUS_ROLL)
                         if (timings.bonusCueMs > 0L) delay(timings.bonusCueMs)
                     }
 
@@ -900,11 +1036,12 @@ class GameViewModel(
                     is GameEvent.TurnPassed -> {
                         pendingTurnDelta = (pendingTurnDelta - 1).coerceAtLeast(0)
                         currentSeat = event.toSeat
+                        batchHighlightBanner = null
                         _uiState.update {
                             it.copy(
                                 displayedCurrentSeat = currentSeat,
                                 totalTurns = it.totalTurns + 1,
-                                statusBanner = "${players[currentSeat].name}'s turn — Roll the dice",
+                                statusBanner = "${possessiveTurnLabel(players[currentSeat].name)} — Roll the dice",
                             )
                         }
                     }
@@ -925,7 +1062,7 @@ class GameViewModel(
                     is GameEvent.GameOver -> {
                         _uiState.update {
                             it.copy(
-                                statusBanner = "${players[event.winnerSeat].name} wins!",
+                                statusBanner = winBannerLabel(players[event.winnerSeat].name),
                             )
                         }
                         playSoundIfEnabled(SoundEffect.VICTORY)
@@ -936,18 +1073,20 @@ class GameViewModel(
 
             pendingTurnDelta = 0
             pendingCaptureDelta = 0
+            val newLeader = computeLeaderSeat(batch.targetSnapshot)
             _uiState.update {
                 it.copy(
                     snapshot = batch.targetSnapshot,
                     displayedTokenSteps = batch.targetSnapshot.tokenSteps,
                     displayedCurrentSeat = batch.targetSnapshot.currentSeat,
                     displayedFinishedSeats = batch.targetSnapshot.finishedSeats,
+                    leaderSeat = newLeader,
                     isRollingDice = false,
                     isPlayingEvents = false,
                     activeHop = null,
                     captureEffect = null,
                     showResults = batch.targetSnapshot.phase == GamePhase.GameOver,
-                    statusBanner = settledBanner(batch.targetSnapshot),
+                    statusBanner = settledBanner(batch.targetSnapshot, batchHighlightBanner),
                 )
             }
         } catch (ce: CancellationException) {
@@ -1005,6 +1144,7 @@ class GameViewModel(
                 displayedTokenSteps = snap.tokenSteps,
                 displayedCurrentSeat = snap.currentSeat,
                 displayedFinishedSeats = snap.finishedSeats,
+                leaderSeat = computeLeaderSeat(snap),
                 diceValue = snap.pendingRoll ?: it.diceValue,
                 isRollingDice = false,
                 isPlayingEvents = false,
@@ -1012,6 +1152,7 @@ class GameViewModel(
                 isBotThinking = false,
                 activeHop = null,
                 captureEffect = null,
+                reactions = emptyMap(),
                 disambiguation = null,
                 showResults = snap.phase == GamePhase.GameOver,
                 totalTurns = it.totalTurns + turnDelta,
@@ -1033,6 +1174,7 @@ class GameViewModel(
                 displayedTokenSteps = snapshot.tokenSteps,
                 displayedCurrentSeat = snapshot.currentSeat,
                 displayedFinishedSeats = snapshot.finishedSeats,
+                leaderSeat = computeLeaderSeat(snapshot),
                 diceValue = snapshot.pendingRoll ?: lastDice ?: it.diceValue,
                 isRollingDice = false,
                 isPlayingEvents = false,
@@ -1040,6 +1182,7 @@ class GameViewModel(
                 isBotThinking = false,
                 activeHop = null,
                 captureEffect = null,
+                reactions = emptyMap(),
                 disambiguation = null,
                 showResults = snapshot.phase == GamePhase.GameOver,
                 totalTurns = it.totalTurns + turnDelta,
@@ -1231,14 +1374,18 @@ class GameViewModel(
         }
     }
 
-    private fun settledBanner(snapshot: GameSnapshot): String =
+    private fun settledBanner(
+        snapshot: GameSnapshot,
+        highlightPrefix: String? = null,
+    ): String =
         when (snapshot.phase) {
             GamePhase.AwaitingRoll -> {
                 val player = players[snapshot.currentSeat]
+                val turnPrompt = possessiveTurnLabel(player.name)
                 if (player.controller is PlayerController.Bot) {
-                    "${player.name}'s turn..."
+                    if (highlightPrefix != null) highlightPrefix else "$turnPrompt..."
                 } else {
-                    "${player.name}'s turn — Roll the dice"
+                    if (highlightPrefix != null) highlightPrefix else "$turnPrompt — Roll the dice"
                 }
             }
             GamePhase.AwaitingMove -> {
@@ -1251,7 +1398,7 @@ class GameViewModel(
             }
             GamePhase.GameOver -> {
                 val winner = snapshot.finishedSeats.firstOrNull() ?: snapshot.currentSeat
-                "${players[winner].name} wins!"
+                winBannerLabel(players[winner].name)
             }
         }
 

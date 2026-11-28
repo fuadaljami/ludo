@@ -15,11 +15,12 @@ All audio, visual art, and icon assets in this repository are either self-genera
 
 | File | Trigger | Duration | Synthesis Method |
 |---|---|---|---|
-| `dice_rattle.wav` | `GameEvent.DiceRolled` | 220 ms | 5 deterministic short woody/click bursts with exponential decay |
-| `token_hop.wav` | `TokenLeftYard` & per-step `TokenMoved` | 75 ms | Sine + 2nd harmonic pitch glide (500 -> 710 Hz) with fast percussive envelope |
-| `capture.wav` | `GameEvent.TokenCaptured` | 220 ms | Descending dual-tone pitch drop + 165 Hz impact thump |
-| `bonus_roll.wav` | `GameEvent.BonusRoll` | 260 ms | Ascending C6 -> E6 harmonic chime |
-| `victory.wav` | `GameEvent.GameOver` | 680 ms | Major triad arpeggio bell chord (C5, E5, G5, C6) |
+| `dice_rattle.wav` | `GameEvent.DiceRolled` | 340 ms | 7 staggered wooden cup & tabletop clacks with 240–330 Hz wood body resonance + low-pass noise bursts |
+| `dice_six.wav` | `GameEvent.DiceRolled` (`value == 6`) | 300 ms | Bright ascending warm chime (G5 -> B5 -> G6) |
+| `token_hop.wav` | `TokenLeftYard` & per-step `TokenMoved` | 85 ms | Tactile wooden pawn tap (265 Hz body knock + 580 -> 760 Hz harmonic) |
+| `capture.wav` | `GameEvent.TokenCaptured` | 260 ms | Punchy descending swoop (620 -> 115 Hz) + 98 Hz sub-thud impact |
+| `pawn_home.wav` | `GameEvent.TokenFinished` | 380 ms | Celebratory C5-E5-G5-C6 ascending chime chord |
+| `victory.wav` | `GameEvent.GameOver` | 820 ms | Upbeat major arpeggio fanfare resolving to sustained C6-E6-G6 chord |
 
 ### Adaptive App Icon & Legacy Fallbacks
 

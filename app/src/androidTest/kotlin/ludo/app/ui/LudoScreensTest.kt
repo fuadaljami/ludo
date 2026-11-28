@@ -2,6 +2,7 @@ package ludo.app.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import ludo.app.MainActivity
@@ -28,11 +29,11 @@ class LudoScreensTest {
         composeTestRule.onNodeWithText("Start Match").performClick()
 
         // Game screen active with Roll + Pause controls
-        composeTestRule.onNodeWithText("Pause").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Pause").assertIsDisplayed()
         composeTestRule.onNodeWithText("Roll").assertIsDisplayed()
 
         // Pause dialog opens and resumes cleanly
-        composeTestRule.onNodeWithText("Pause").performClick()
+        composeTestRule.onNodeWithContentDescription("Pause").performClick()
         composeTestRule.onNodeWithText("Match Paused").assertIsDisplayed()
         composeTestRule.onNodeWithText("Auto-play single legal move").assertIsDisplayed()
         composeTestRule.onNodeWithText("Resume").performClick()
@@ -48,7 +49,7 @@ class LudoScreensTest {
         composeTestRule.onNodeWithText("Bot 2").assertIsDisplayed()
         composeTestRule.onNodeWithText("Start Match").performClick()
 
-        composeTestRule.onNodeWithText("Pause").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Pause").assertIsDisplayed()
         composeTestRule.onNodeWithText("Roll").assertIsDisplayed()
     }
 }

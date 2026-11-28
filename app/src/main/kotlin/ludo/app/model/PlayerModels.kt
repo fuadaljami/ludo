@@ -108,6 +108,7 @@ data class PlayerStandingNav(
     val name: String,
     val color: LudoColor,
     val finishedCount: Int,
+    val controller: PlayerController = PlayerController.Human,
 )
 
 @Serializable
@@ -130,10 +131,19 @@ enum class BoardTheme(
     val displayName: String,
     val description: String,
 ) {
-    ROYAL_COURTYARD("Royal Courtyard", "Turquoise courtyard, sandy tiles & timber bridges"),
-    CLASSIC_ROUNDED("Classic Rounded", "Warm tabletop with rounded cream tiles"),
-    CLEAN_DARK("Clean Dark", "Matte charcoal-slate low-glare board"),
+    ROYAL_COURTYARD("Royal Courtyard", "Turquoise water courtyard, sandy tiles & timber bridges"),
+    CLASSIC_VIBRANT("Classic Vibrant", "Crisp white board on royal blue with glossy yards"),
+    GOLDEN_PARLOR("Golden Parlor", "Emerald & gold tabletop with warm cream tiles"),
 }
+
+fun possessiveTurnLabel(name: String): String =
+    if (name.equals("You", ignoreCase = true)) "Your turn" else "$name's turn"
+
+fun winHeadlineLabel(name: String): String =
+    if (name.equals("You", ignoreCase = true)) "You Win!" else "$name Wins!"
+
+fun winBannerLabel(name: String): String =
+    if (name.equals("You", ignoreCase = true)) "You win!" else "$name wins!"
 
 data class AppSettings(
     val soundEnabled: Boolean = true,

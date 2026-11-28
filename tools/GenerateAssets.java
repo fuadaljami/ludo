@@ -47,12 +47,14 @@ public final class GenerateAssets {
 
     private static void generateWavs(Path rawDir) throws IOException {
         Files.createDirectories(rawDir);
+        Files.deleteIfExists(rawDir.resolve("bonus_roll.wav"));
         writeWav(rawDir.resolve("dice_rattle.wav"), synthDiceRattle());
+        writeWav(rawDir.resolve("dice_six.wav"), synthDiceSix());
         writeWav(rawDir.resolve("token_hop.wav"), synthTokenHop());
         writeWav(rawDir.resolve("capture.wav"), synthCapture());
-        writeWav(rawDir.resolve("bonus_roll.wav"), synthBonusRoll());
+        writeWav(rawDir.resolve("pawn_home.wav"), synthPawnHome());
         writeWav(rawDir.resolve("victory.wav"), synthVictory());
-        System.out.println("Generated 5 WAV assets in " + rawDir.toAbsolutePath());
+        System.out.println("Generated 6 WAV assets in " + rawDir.toAbsolutePath());
     }
 
     private static void generateLauncherIcons(Path resDir) throws IOException {
@@ -186,106 +188,136 @@ public final class GenerateAssets {
     }
 
     private static double[] synthDiceRattle() {
-        double durationSec = 0.22;
+        double durationSec = 0.34;
         int n = (int) (SAMPLE_RATE * durationSec);
         double[] buf = new double[n];
-        Random rng = new Random(0x51A7E01L);
-        double[] burstTimes = {0.010, 0.048, 0.088, 0.132, 0.172};
-        double[] burstFreqs = {1380.0, 1620.0, 1460.0, 1740.0, 1520.0};
+        Random rng = new Random(0x51A7E02L);
+        // Staggered wooden cup / tabletop clacks with warm wood resonance
+        double[] burstTimes = {0.008, 0.048, 0.095, 0.145, 0.198, 0.248, 0.292};
+        double[] burstFreqs = {720.0, 940.0, 810.0, 1020.0, 860.0, 960.0, 740.0};
+        double[] burstGains = {0.62, 0.80, 0.72, 0.90, 0.78, 0.68, 0.54};
 
         for (int b = 0; b < burstTimes.length; b++) {
             int start = (int) (burstTimes[b] * SAMPLE_RATE);
-            int len = (int) (0.030 * SAMPLE_RATE);
+            int len = (int) (0.042 * SAMPLE_RATE);
             double f = burstFreqs[b];
+            double woodF = 240.0 + (b % 3) * 45.0;
+            double gain = burstGains[b];
+            double prevNoise = 0.0;
             for (int i = 0; i < len && start + i < n; i++) {
                 double t = i / (double) SAMPLE_RATE;
-                double attack = Math.min(1.0, t / 0.002);
-                double decay = Math.exp(-t * 140.0);
-                double body = Math.sin(2.0 * Math.PI * f * t) * 0.55
-                    + Math.sin(2.0 * Math.PI * (f * 1.47) * t) * 0.25;
-                double click = (rng.nextDouble() * 2.0 - 1.0) * Math.exp(-t * 420.0) * 0.35;
-                buf[start + i] += (body + click) * attack * decay * 0.68;
+                double attack = Math.min(1.0, t / 0.0018);
+                double decay = Math.exp(-t * 95.0);
+                double woodBody = Math.sin(2.0 * Math.PI * woodF * t) * Math.exp(-t * 65.0) * 0.48;
+                double clack = Math.sin(2.0 * Math.PI * f * t) * 0.42
+                    + Math.sin(2.0 * Math.PI * (f * 1.56) * t) * 0.18;
+                double rawNoise = rng.nextDouble() * 2.0 - 1.0;
+                double lpNoise = 0.55 * prevNoise + 0.45 * rawNoise;
+                prevNoise = lpNoise;
+                double grit = lpNoise * Math.exp(-t * 260.0) * 0.30;
+                buf[start + i] += (woodBody + clack * decay + grit) * attack * gain;
             }
         }
-        applyFadeOut(buf, 0.015);
+        applyFadeOut(buf, 0.025);
         return normalize(buf, 0.85);
     }
 
+    private static double[] synthDiceSix() {
+        // Bright ascending shimmer chime on rolling a 6
+        double durationSec = 0.30;
+        int n = (int) (SAMPLE_RATE * durationSec);
+        double[] buf = new double[n];
+        double[] noteStarts = {0.0, 0.055, 0.115};
+        double[] noteFreqs = {783.99, 987.77, 1567.98}; // G5 -> B5 -> G6
+        double[] noteDurs = {0.14, 0.15, 0.18};
+        for (int k = 0; k < noteStarts.length; k++) {
+            addWarmBellNote(buf, noteStarts[k], noteDurs[k], noteFreqs[k], 0.72);
+        }
+        applyFadeOut(buf, 0.030);
+        return normalize(buf, 0.84);
+    }
+
     private static double[] synthTokenHop() {
-        double durationSec = 0.075;
+        // Crisp tactile wooden/resin pawn tap
+        double durationSec = 0.085;
         int n = (int) (SAMPLE_RATE * durationSec);
         double[] buf = new double[n];
         double phase = 0.0;
         for (int i = 0; i < n; i++) {
             double t = i / (double) SAMPLE_RATE;
             double progress = i / (double) n;
-            double freq = 500.0 + 210.0 * progress;
+            double freq = 580.0 + 180.0 * progress;
             phase += 2.0 * Math.PI * freq / SAMPLE_RATE;
-            double attack = Math.min(1.0, t / 0.003);
-            double decay = Math.exp(-t * 52.0);
-            double sample = (Math.sin(phase) * 0.82 + Math.sin(phase * 2.0) * 0.18) * attack * decay;
-            buf[i] = sample;
+            double attack = Math.min(1.0, t / 0.0022);
+            double tapBody = Math.sin(2.0 * Math.PI * 265.0 * t) * Math.exp(-t * 85.0) * 0.45;
+            double knock = (Math.sin(phase) * 0.72 + Math.sin(phase * 2.0) * 0.16) * Math.exp(-t * 58.0);
+            buf[i] = (tapBody + knock) * attack;
         }
-        applyFadeOut(buf, 0.010);
+        applyFadeOut(buf, 0.012);
         return normalize(buf, 0.82);
     }
 
     private static double[] synthCapture() {
-        double durationSec = 0.22;
+        // Punchy descending "eaten/captured" thud
+        double durationSec = 0.26;
         int n = (int) (SAMPLE_RATE * durationSec);
         double[] buf = new double[n];
         double phase = 0.0;
         for (int i = 0; i < n; i++) {
             double t = i / (double) SAMPLE_RATE;
-            double freq = 760.0 * Math.exp(-t * 4.4) + 180.0;
+            double freq = 620.0 * Math.exp(-t * 6.5) + 115.0;
             phase += 2.0 * Math.PI * freq / SAMPLE_RATE;
-            double attack = Math.min(1.0, t / 0.003);
-            double decay = Math.exp(-t * 14.0);
-            double tone = Math.sin(phase) * 0.72 + Math.sin(phase * 0.5) * 0.28;
-            double thump = Math.sin(2.0 * Math.PI * 165.0 * t) * Math.exp(-t * 36.0) * 0.35;
-            buf[i] = (tone + thump) * attack * decay;
+            double attack = Math.min(1.0, t / 0.0025);
+            double decay = Math.exp(-t * 13.5);
+            double swoop = (Math.sin(phase) * 0.65 + Math.sin(phase * 0.5) * 0.35) * decay;
+            double subThud = Math.sin(2.0 * Math.PI * 98.0 * t) * Math.exp(-t * 24.0) * 0.55;
+            buf[i] = (swoop + subThud) * attack;
         }
-        applyFadeOut(buf, 0.020);
+        applyFadeOut(buf, 0.025);
         return normalize(buf, 0.88);
     }
 
-    private static double[] synthBonusRoll() {
-        double durationSec = 0.26;
+    private static double[] synthPawnHome() {
+        // Celebratory warm chime chord when a pawn reaches home
+        double durationSec = 0.38;
         int n = (int) (SAMPLE_RATE * durationSec);
         double[] buf = new double[n];
-        double[] noteStarts = {0.0, 0.085};
-        double[] noteFreqs = {1046.50, 1318.51};
+        double[] noteStarts = {0.0, 0.055, 0.110, 0.170};
+        double[] noteFreqs = {523.25, 659.25, 783.99, 1046.50}; // C5 E5 G5 C6
+        double[] noteDurs = {0.26, 0.26, 0.24, 0.21};
         for (int k = 0; k < noteStarts.length; k++) {
-            addBellNote(buf, noteStarts[k], 0.17, noteFreqs[k], 0.75);
+            addWarmBellNote(buf, noteStarts[k], noteDurs[k], noteFreqs[k], 0.65);
         }
-        applyFadeOut(buf, 0.025);
+        applyFadeOut(buf, 0.040);
         return normalize(buf, 0.84);
     }
 
     private static double[] synthVictory() {
-        double durationSec = 0.68;
+        // Short, upbeat win fanfare
+        double durationSec = 0.82;
         int n = (int) (SAMPLE_RATE * durationSec);
         double[] buf = new double[n];
-        double[] noteStarts = {0.0, 0.095, 0.190, 0.290};
-        double[] noteFreqs = {523.25, 659.25, 783.99, 1046.50};
-        double[] noteDurs = {0.28, 0.28, 0.30, 0.39};
+        double[] noteStarts = {0.0, 0.095, 0.190, 0.295, 0.420, 0.420, 0.420};
+        double[] noteFreqs = {523.25, 659.25, 783.99, 1046.50, 1046.50, 1318.51, 1567.98};
+        double[] noteDurs = {0.22, 0.22, 0.24, 0.24, 0.40, 0.40, 0.40};
+        double[] noteAmps = {0.65, 0.68, 0.72, 0.78, 0.55, 0.48, 0.42};
         for (int k = 0; k < noteStarts.length; k++) {
-            addBellNote(buf, noteStarts[k], noteDurs[k], noteFreqs[k], 0.72);
+            addWarmBellNote(buf, noteStarts[k], noteDurs[k], noteFreqs[k], noteAmps[k]);
         }
-        applyFadeOut(buf, 0.050);
+        applyFadeOut(buf, 0.065);
         return normalize(buf, 0.86);
     }
 
-    private static void addBellNote(double[] buf, double startSec, double durSec, double freq, double amp) {
+    private static void addWarmBellNote(double[] buf, double startSec, double durSec, double freq, double amp) {
         int start = (int) (startSec * SAMPLE_RATE);
         int len = (int) (durSec * SAMPLE_RATE);
         for (int i = 0; i < len && start + i < buf.length; i++) {
             double t = i / (double) SAMPLE_RATE;
-            double attack = Math.min(1.0, t / 0.005);
-            double decay = Math.exp(-t * 9.5);
-            double val = Math.sin(2.0 * Math.PI * freq * t) * 0.74
+            double attack = Math.min(1.0, t / 0.006);
+            double decay = Math.exp(-t * 8.5);
+            double val = Math.sin(2.0 * Math.PI * freq * t) * 0.72
                 + Math.sin(2.0 * Math.PI * (freq * 2.0) * t) * 0.20 * Math.exp(-t * 14.0)
-                + Math.sin(2.0 * Math.PI * (freq * 3.0) * t) * 0.06 * Math.exp(-t * 20.0);
+                + Math.sin(2.0 * Math.PI * (freq * 0.5) * t) * 0.08 * Math.exp(-t * 10.0);
             buf[start + i] += val * attack * decay * amp;
         }
     }

@@ -124,6 +124,7 @@ fun MainNavigation(
                         }
                     },
                     onSettingsClick = { backStack.add(Settings) },
+                    boardTheme = currentSettings.boardTheme,
                 )
             }
             entry<Settings> {
@@ -161,6 +162,7 @@ fun MainNavigation(
                             ),
                         )
                     },
+                    boardTheme = currentSettings.boardTheme,
                 )
             }
             entry<VsBotsSetup> {
@@ -177,6 +179,7 @@ fun MainNavigation(
                             ),
                         )
                     },
+                    boardTheme = currentSettings.boardTheme,
                 )
             }
             entry<Game> { key ->
@@ -310,6 +313,7 @@ fun MainNavigation(
                             backStack.removeLastOrNull()
                         }
                     },
+                    boardTheme = currentSettings.boardTheme,
                 )
             }
         },

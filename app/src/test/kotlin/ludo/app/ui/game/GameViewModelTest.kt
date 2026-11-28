@@ -31,11 +31,17 @@ import ludo.app.model.LudoColor
 import ludo.app.model.MatchMode
 import ludo.app.model.PlayerController
 import ludo.app.model.PlayerSetupConfig
+import ludo.app.model.possessiveTurnLabel
+import ludo.app.model.winBannerLabel
+import ludo.app.model.winHeadlineLabel
+import ludo.engine.BoardSpec
 import ludo.engine.GamePhase
+import ludo.engine.LudoEngine
 import ludo.engine.Move
 import ludo.engine.RulesConfig
 import ludo.engine.SaveState
 import ludo.engine.SplitMix64Dice
+import ludo.engine.defaultSeatArms
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,10 +80,15 @@ private class FakeGameSaveRepository : GameSaveRepository {
 
 private class FakeSoundPlayer : SoundPlayer {
     val played = mutableListOf<SoundEffect>()
+    val mutedStates = mutableListOf<Boolean>()
     var released = false
 
     override fun play(effect: SoundEffect) {
         played.add(effect)
+    }
+
+    override fun setMuted(muted: Boolean) {
+        mutedStates.add(muted)
     }
 
     override fun release() {
@@ -482,14 +493,14 @@ class GameViewModelTest {
         advanceUntilIdle()
         assertEquals(3, sounds.played.count { it == SoundEffect.TOKEN_HOP })
         assertTrue(SoundEffect.CAPTURE in sounds.played)
-        assertTrue(SoundEffect.BONUS_ROLL in sounds.played)
         assertEquals(1, haptics.captures)
 
-        // Disable sound & haptics via SettingsRepository and roll again -> no new audio/haptics
+        // Disable sound & haptics via SettingsRepository and roll again -> no new audio/haptics and setMuted(true) notified
         val prevSounds = sounds.played.size
         settingsRepo.setSoundEnabled(false)
         settingsRepo.setHapticsEnabled(false)
         advanceUntilIdle()
+        assertTrue(sounds.mutedStates.last())
 
         vm.rollDice()
         advanceUntilIdle()
@@ -565,14 +576,227 @@ class GameViewModelTest {
         )
 
         vm.setAnimationSpeed(AnimationSpeed.FAST)
-        vm.setBoardTheme(BoardTheme.CLEAN_DARK)
+        vm.setBoardTheme(BoardTheme.GOLDEN_PARLOR)
         vm.setAutoPlaySingleMove(false)
         advanceUntilIdle()
 
         val persisted = settingsRepo.settings.first()
         assertEquals(AnimationSpeed.FAST, persisted.animationSpeed)
-        assertEquals(BoardTheme.CLEAN_DARK, persisted.boardTheme)
+        assertEquals(BoardTheme.GOLDEN_PARLOR, persisted.boardTheme)
         assertFalse(persisted.autoPlaySingleMove)
-        assertEquals(BoardTheme.CLEAN_DARK, vm.uiState.value.boardTheme)
+        assertEquals(BoardTheme.GOLDEN_PARLOR, vm.uiState.value.boardTheme)
+    }
+
+    @Test
+    fun reactions_triggerForSixCaptureAndPawnHome_andSoundEffectsMatch() = runTest(mainDispatcher) {
+        val seedForSix = (1L..50L).first { SplitMix64Dice(it).nextRoll() == 6 }
+        val seedForTwo = (1L..50L).first { SplitMix64Dice(it).nextRoll() == 2 }
+        val sounds = FakeSoundPlayer()
+
+        // 1. Roll 6 -> ROLLED_SIX reaction + DICE_SIX sound
+        val vmSix = GameViewModel(
+            playerConfigs = twoPlayers,
+            seedFactory = { seedForSix },
+            engineDispatcher = mainDispatcher,
+            normalTimings = testTimings,
+            fastTimings = testTimings,
+            reduceMotionTimings = testTimings,
+            soundPlayer = sounds,
+        )
+        vmSix.setAutoPlaySingleMove(false)
+        vmSix.rollDice()
+        advanceTimeBy(testTimings.diceRollMs + testTimings.diceSettleMs + 10L)
+        runCurrent()
+        assertEquals(PlayerReaction.ROLLED_SIX, vmSix.uiState.value.reactions[0]?.reaction)
+        assertTrue(SoundEffect.DICE_SIX in sounds.played)
+        advanceUntilIdle()
+
+        // 2. Capture -> attacker gets CAPTURED_ATTACKER & victim gets CAPTURED_VICTIM simultaneously
+        val seedForThree = (1L..50L).first { SplitMix64Dice(it).nextRoll() == 3 }
+        val captureSave = AppSaveState.fromEngine(
+            matchId = 20L,
+            engineSave = SaveState(
+                arms = 4,
+                seatArms = intArrayOf(0, 2),
+                rules = RulesConfig(),
+                tokenSteps = intArrayOf(1, 0, 0, 0, 30, 0, 0, 0),
+                currentSeat = 0,
+                phase = GamePhase.AwaitingMove,
+                pendingRoll = 3,
+                consecutiveSixes = 0,
+                attemptsLeft = 1,
+                finishedSeats = intArrayOf(),
+                diceState = seedForThree,
+            ),
+            mode = MatchMode.PASS_AND_PLAY,
+            players = twoPlayers,
+            botRngStates = listOf(null, null),
+            totalTurns = 4,
+            totalCaptures = 0,
+        )
+        val vmCapture = GameViewModel(
+            playerConfigs = twoPlayers,
+            engineDispatcher = mainDispatcher,
+            normalTimings = testTimings,
+            fastTimings = testTimings,
+            reduceMotionTimings = testTimings,
+            soundPlayer = sounds,
+            initialSave = captureSave,
+        )
+        vmCapture.setAutoPlaySingleMove(false)
+        vmCapture.playMove(Move(0))
+        advanceTimeBy(testTimings.stepHopMs * 3 + testTimings.captureMs / 2)
+        runCurrent()
+        assertEquals(PlayerReaction.CAPTURED_ATTACKER, vmCapture.uiState.value.reactions[0]?.reaction)
+        assertEquals(PlayerReaction.CAPTURED_VICTIM, vmCapture.uiState.value.reactions[1]?.reaction)
+        advanceUntilIdle()
+
+        // 3. Pawn reaches home (55 + 2 = 57) -> PAWN_HOME reaction + PAWN_HOME sound
+        val homeSave = AppSaveState.fromEngine(
+            matchId = 21L,
+            engineSave = SaveState(
+                arms = 4,
+                seatArms = intArrayOf(0, 2),
+                rules = RulesConfig(),
+                tokenSteps = intArrayOf(55, 0, 0, 0, 10, 0, 0, 0),
+                currentSeat = 0,
+                phase = GamePhase.AwaitingMove,
+                pendingRoll = 2,
+                consecutiveSixes = 0,
+                attemptsLeft = 1,
+                finishedSeats = intArrayOf(),
+                diceState = seedForTwo,
+            ),
+            mode = MatchMode.PASS_AND_PLAY,
+            players = twoPlayers,
+            botRngStates = listOf(null, null),
+            totalTurns = 8,
+            totalCaptures = 0,
+        )
+        val vmHome = GameViewModel(
+            playerConfigs = twoPlayers,
+            engineDispatcher = mainDispatcher,
+            normalTimings = testTimings,
+            fastTimings = testTimings,
+            reduceMotionTimings = testTimings,
+            soundPlayer = sounds,
+            initialSave = homeSave,
+        )
+        vmHome.setAutoPlaySingleMove(false)
+        vmHome.playMove(Move(0))
+        advanceTimeBy(testTimings.stepHopMs * 2 + testTimings.finishCueMs / 2)
+        runCurrent()
+        assertEquals(PlayerReaction.PAWN_HOME, vmHome.uiState.value.reactions[0]?.reaction)
+        assertTrue(SoundEffect.PAWN_HOME in sounds.played)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun leaderTieBreak_ranksByFinishedCountThenTotalStepsThenLowestSeat() {
+        // Tie on finishedCount (0) and totalSteps (15) -> lowest seat (0) wins deterministically
+        val tiedEngine = LudoEngine.restore(
+            SaveState(
+                arms = 4,
+                seatArms = intArrayOf(0, 2),
+                rules = RulesConfig(),
+                tokenSteps = intArrayOf(10, 5, 0, 0, 15, 0, 0, 0),
+                currentSeat = 1,
+                phase = GamePhase.AwaitingRoll,
+                pendingRoll = null,
+                consecutiveSixes = 0,
+                attemptsLeft = 1,
+                finishedSeats = intArrayOf(),
+                diceState = 123L,
+            ),
+        )
+        assertEquals(0, computeLeaderSeat(tiedEngine.snapshot()))
+
+        // Seat 1 has higher totalSteps (20 > 15) when finishedCount is tied (0 == 0)
+        val stepsAheadEngine = LudoEngine.restore(
+            SaveState(
+                arms = 4,
+                seatArms = intArrayOf(0, 2),
+                rules = RulesConfig(),
+                tokenSteps = intArrayOf(10, 5, 0, 0, 20, 0, 0, 0),
+                currentSeat = 0,
+                phase = GamePhase.AwaitingRoll,
+                pendingRoll = null,
+                consecutiveSixes = 0,
+                attemptsLeft = 1,
+                finishedSeats = intArrayOf(),
+                diceState = 123L,
+            ),
+        )
+        assertEquals(1, computeLeaderSeat(stepsAheadEngine.snapshot()))
+
+        // Seat 0 has 1 pawn home (57 + 0) vs Seat 1 with 0 pawns home and higher raw sum (30 + 30 + 30 = 90)
+        val finishedAheadEngine = LudoEngine.restore(
+            SaveState(
+                arms = 4,
+                seatArms = intArrayOf(0, 2),
+                rules = RulesConfig(),
+                tokenSteps = intArrayOf(57, 0, 0, 0, 30, 30, 30, 0),
+                currentSeat = 0,
+                phase = GamePhase.AwaitingRoll,
+                pendingRoll = null,
+                consecutiveSixes = 0,
+                attemptsLeft = 1,
+                finishedSeats = intArrayOf(),
+                diceState = 123L,
+            ),
+        )
+        assertEquals(0, computeLeaderSeat(finishedAheadEngine.snapshot()))
+    }
+
+    @Test
+    fun grammarAndRecentRolls_formatYouCorrectly_andCapRecentRollsAtThree() = runTest(mainDispatcher) {
+        assertEquals("Your turn", possessiveTurnLabel("You"))
+        assertEquals("Alice's turn", possessiveTurnLabel("Alice"))
+        assertEquals("You Win!", winHeadlineLabel("You"))
+        assertEquals("Bot 1 Wins!", winHeadlineLabel("Bot 1"))
+        assertEquals("You win!", winBannerLabel("You"))
+        assertEquals("Bot 1 wins!", winBannerLabel("Bot 1"))
+
+        val playersWithYou = listOf(
+            PlayerSetupConfig("You", LudoColor.RED),
+            PlayerSetupConfig("Bot 1", LudoColor.GREEN),
+        )
+        val vm = GameViewModel(
+            playerConfigs = playersWithYou,
+            seedFactory = { 99L },
+            engineDispatcher = mainDispatcher,
+            normalTimings = testTimings,
+            fastTimings = testTimings,
+            reduceMotionTimings = testTimings,
+        )
+        assertEquals("Your turn — Roll the dice", vm.uiState.value.statusBanner)
+        assertFalse(vm.uiState.value.statusBanner.contains("You's"))
+
+        repeat(4) {
+            val state = vm.uiState.value
+            if (state.snapshot.phase == GamePhase.AwaitingRoll) {
+                vm.rollDice()
+                advanceUntilIdle()
+            }
+            val afterRoll = vm.uiState.value
+            if (afterRoll.snapshot.phase == GamePhase.AwaitingMove) {
+                vm.playMove(afterRoll.snapshot.legalMoves.first())
+                advanceUntilIdle()
+            }
+        }
+        assertTrue(vm.uiState.value.recentRolls.size <= 3)
+        assertTrue(vm.uiState.value.recentRolls.isNotEmpty())
+
+        vm.restartMatch()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.recentRolls.isEmpty())
+    }
+
+    @Test
+    fun defaultNormalAndFastTimings_keepWeightyDiceAndScaledBotPacing() {
+        assertTrue(AnimationTimings.Normal.diceRollMs in 420L..460L)
+        assertTrue(AnimationTimings.Fast.diceRollMs in 240L..260L)
+        assertTrue(AnimationTimings.Fast.botMoveDelayMs < AnimationTimings.Normal.botMoveDelayMs)
+        assertTrue(AnimationTimings.Fast.botRollDelayMs < AnimationTimings.Normal.botRollDelayMs)
     }
 }

@@ -1,19 +1,29 @@
 package ludo.app.ui.board
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -22,6 +32,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -34,7 +45,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -48,6 +61,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -71,9 +85,14 @@ import ludo.app.model.BoardTheme
 import ludo.app.model.LudoColor
 import ludo.app.model.PlayerController
 import ludo.app.model.PlayerUiInfo
-import ludo.app.model.TokenMarker
+import ludo.app.model.possessiveTurnLabel
+import ludo.app.ui.components.BotRobotIcon
+import ludo.app.ui.components.HumanAvatarIcon
+import ludo.app.ui.components.VectorReactionIcon
 import ludo.app.ui.game.CaptureEffectUi
 import ludo.app.ui.game.GameUiState
+import ludo.app.ui.game.PlayerReaction
+import ludo.app.ui.game.PlayerReactionUi
 import ludo.engine.BoardSpec
 import ludo.engine.GamePhase
 import ludo.engine.Move
@@ -195,11 +214,12 @@ fun LudoBoard(
     val boardSizeDp = with(density) { boardSizePx.toDp() }
 
     val boardDescription = remember(uiState.activePlayer, uiState.snapshot, legalTokenSet) {
+        val turnLead = possessiveTurnLabel(uiState.activePlayer.name)
         if (uiState.canSelectToken) {
-            "${uiState.activePlayer.name}'s turn, rolled ${uiState.snapshot.pendingRoll}. " +
+            "$turnLead, rolled ${uiState.snapshot.pendingRoll}. " +
                 "${legalTokenSet.size} movable token(s) highlighted."
         } else {
-            "${uiState.activePlayer.name}'s turn. ${uiState.statusBanner}"
+            "$turnLead. ${uiState.statusBanner}"
         }
     }
     val accessibilityActions = remember(uiState.canSelectToken, uiState.snapshot.legalMoves, uiState.displayedTokenSteps) {
@@ -250,9 +270,50 @@ fun LudoBoard(
         }
     }
 
+    val boardSlabModifier = remember(geometry, palette) {
+        Modifier.drawWithCache {
+            val cell = geometry.cellSizePx
+            val cornerRadius = CornerRadius(cell * 0.60f, cell * 0.60f)
+            val lipDrop = (cell * 0.22f).coerceIn(5f, 14f)
+            val framePad = (cell * 0.14f).coerceIn(3f, 8f)
+            val slabTopLeft = Offset(-framePad, -framePad)
+            val slabSize = Size(size.width + framePad * 2f, size.height + framePad * 2f)
+            onDrawBehind {
+                // Soft layered drop shadow over backdrop (no blur)
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.16f),
+                    topLeft = Offset(slabTopLeft.x + framePad * 0.4f, slabTopLeft.y + lipDrop * 1.9f),
+                    size = Size(slabSize.width + framePad * 0.4f, slabSize.height),
+                    cornerRadius = cornerRadius,
+                )
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.24f),
+                    topLeft = Offset(slabTopLeft.x, slabTopLeft.y + lipDrop * 1.45f),
+                    size = slabSize,
+                    cornerRadius = cornerRadius,
+                )
+                // Raised 3D board slab bottom bevel lip
+                drawRoundRect(
+                    color = palette.boardSlabLipColor,
+                    topLeft = Offset(slabTopLeft.x, slabTopLeft.y + lipDrop),
+                    size = slabSize,
+                    cornerRadius = cornerRadius,
+                )
+                // Main slab top rim
+                drawRoundRect(
+                    color = palette.boardFrameBorderColor,
+                    topLeft = slabTopLeft,
+                    size = slabSize,
+                    cornerRadius = cornerRadius,
+                )
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .size(boardSizeDp)
+            .then(boardSlabModifier)
             .semantics {
                 contentDescription = boardDescription
                 if (accessibilityActions.isNotEmpty()) {
@@ -312,10 +373,24 @@ fun LudoBoard(
                         isRollingDice = uiState.isRollingDice,
                         canRoll = uiState.canRoll && isCurrentTurn,
                         isBotThinking = uiState.isBotThinking && isCurrentTurn,
+                        reduceMotion = uiState.reduceMotion,
                         phase = uiState.snapshot.phase,
                         onRoll = onRoll,
                     )
                 }
+            }
+        }
+
+        // Animated pure-vector reaction popups anchored cleanly near each yard HUD
+        uiState.players.forEach { player ->
+            val hudRect = geometry.yardHudBounds(player.arm)
+            val reactionUi = uiState.reactions[player.seat]
+            if (hudRect != null) {
+                InYardReactionOverlay(
+                    hudRect = hudRect,
+                    reactionUi = reactionUi,
+                    reduceMotion = uiState.reduceMotion,
+                )
             }
         }
 
@@ -346,6 +421,7 @@ private fun InYardPlayerHud(
     isRollingDice: Boolean,
     canRoll: Boolean,
     isBotThinking: Boolean,
+    reduceMotion: Boolean,
     phase: GamePhase,
     onRoll: () -> Unit,
 ) {
@@ -357,7 +433,7 @@ private fun InYardPlayerHud(
 
     val cardColor = if (isCurrentTurn) palette.yardCardActiveBackground else palette.yardCardBackground
     val borderColor = if (isCurrentTurn) player.color.fillColor else palette.trackTileBorder.copy(alpha = 0.65f)
-    val borderWidth = if (isCurrentTurn) 2.dp else 1.dp
+    val borderWidth = if (isCurrentTurn) 2.2.dp else 1.dp
 
     Surface(
         modifier = Modifier
@@ -367,7 +443,7 @@ private fun InYardPlayerHud(
         shape = RoundedCornerShape(10.dp),
         color = cardColor,
         border = BorderStroke(borderWidth, borderColor),
-        shadowElevation = if (isCurrentTurn) 3.dp else 0.dp,
+        shadowElevation = if (isCurrentTurn) 4.dp else 0.dp,
     ) {
         Row(
             modifier = Modifier
@@ -378,27 +454,36 @@ private fun InYardPlayerHud(
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.Center,
+                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    TokenMarkerSwatch(color = player.color, sizeDp = 14)
                     if (player.controller is PlayerController.Bot) {
+                        BotRobotIcon(
+                            tint = player.color.fillColor,
+                            size = 14.dp,
+                            eyeCutoutColor = cardColor,
+                        )
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = player.color.fillColor.copy(alpha = 0.16f),
                         ) {
                             Text(
-                                text = "BOT",
+                                text = player.controller.difficulty.shortLabel.uppercase(),
                                 fontSize = 8.sp,
                                 lineHeight = 10.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = palette.yardLabelPrimary,
-                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp),
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                             )
                         }
+                    } else {
+                        HumanAvatarIcon(
+                            tint = player.color.fillColor,
+                            size = 14.dp,
+                        )
                     }
                 }
                 Text(
@@ -411,22 +496,42 @@ private fun InYardPlayerHud(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val statusLabel = when {
-                    rank != null -> "Rank #$rank"
-                    isCurrentTurn && isBotThinking -> "Thinking"
-                    isCurrentTurn && canRoll -> "Your roll"
-                    isCurrentTurn && phase == GamePhase.AwaitingMove -> "Move"
-                    else -> "$finishedCount/4 home"
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    // 4 mini home-progress dots
+                    for (dot in 0 until 4) {
+                        val isHome = dot < finishedCount
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (isHome) player.color.fillColor else Color.Transparent)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isHome) palette.pawnOutlineColor else palette.yardLabelSecondary.copy(alpha = 0.55f),
+                                    shape = CircleShape,
+                                ),
+                        )
+                    }
+                    val microStatus = when {
+                        rank != null -> "#$rank"
+                        isCurrentTurn && isBotThinking -> "..."
+                        isCurrentTurn && phase == GamePhase.AwaitingMove -> "Move"
+                        else -> null
+                    }
+                    if (microStatus != null) {
+                        Text(
+                            text = microStatus,
+                            fontSize = 8.sp,
+                            lineHeight = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.yardLabelSecondary,
+                            maxLines = 1,
+                        )
+                    }
                 }
-                Text(
-                    text = statusLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 9.sp,
-                    lineHeight = 11.sp,
-                    color = palette.yardLabelSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
 
             if (isCurrentTurn) {
@@ -437,10 +542,63 @@ private fun InYardPlayerHud(
                     activeColor = player.color,
                     playerName = player.name,
                     palette = palette,
+                    reduceMotion = reduceMotion,
                     onRoll = onRoll,
                 )
             } else {
                 Spacer(modifier = Modifier.size(2.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun InYardReactionOverlay(
+    hudRect: Rect,
+    reactionUi: PlayerReactionUi?,
+    reduceMotion: Boolean,
+) {
+    val density = LocalDensity.current
+    val badgeSizePx = with(density) { 30.dp.roundToPx() }
+    val xPx = (hudRect.right - badgeSizePx * 0.85f).roundToInt()
+    val yPx = (hudRect.top - badgeSizePx * 0.36f).roundToInt()
+
+    Box(
+        modifier = Modifier.offset { IntOffset(xPx, yPx) },
+    ) {
+        AnimatedVisibility(
+            visible = reactionUi != null,
+            enter = if (reduceMotion) {
+                EnterTransition.None
+            } else {
+                scaleIn(animationSpec = spring(dampingRatio = 0.55f, stiffness = 450f)) + fadeIn(tween(120))
+            },
+            exit = if (reduceMotion) {
+                ExitTransition.None
+            } else {
+                scaleOut(tween(150)) + fadeOut(tween(150))
+            },
+        ) {
+            if (reactionUi != null) {
+                val reactionLabel = when (reactionUi.reaction) {
+                    PlayerReaction.CAPTURED_VICTIM -> "Captured!"
+                    PlayerReaction.CAPTURED_ATTACKER -> "Nice capture!"
+                    PlayerReaction.PAWN_HOME -> "Reached home!"
+                    PlayerReaction.ROLLED_SIX -> "Rolled a 6!"
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White,
+                    border = BorderStroke(1.5.dp, Color(0xFF1E293B)),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.semantics { contentDescription = reactionLabel },
+                ) {
+                    VectorReactionIcon(
+                        reaction = reactionUi.reaction,
+                        size = 28.dp,
+                        modifier = Modifier.padding(2.dp),
+                    )
+                }
             }
         }
     }
@@ -454,6 +612,7 @@ private fun InYardDieButton(
     activeColor: LudoColor,
     playerName: String,
     palette: BoardThemePalette,
+    reduceMotion: Boolean,
     onRoll: () -> Unit,
 ) {
     val label = when {
@@ -462,6 +621,21 @@ private fun InYardDieButton(
         value != null -> "Dice showing $value"
         else -> "Dice ready"
     }
+    val tiltDeg by animateFloatAsState(
+        targetValue = if (isRolling && !reduceMotion) {
+            if ((value ?: 0) % 2 == 0) 9f else -9f
+        } else {
+            0f
+        },
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 65),
+        label = "die_tilt",
+    )
+    val scaleFactor by animateFloatAsState(
+        targetValue = if (isRolling && !reduceMotion) 1.09f else 1f,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 80),
+        label = "die_scale",
+    )
+
     Surface(
         onClick = onRoll,
         enabled = enabled,
@@ -487,9 +661,13 @@ private fun InYardDieButton(
             PhysicalDiceFaceCanvas(
                 value = value,
                 faceColor = palette.dieFaceBackground,
-                borderColor = if (enabled) activeColor.fillColor else palette.dieBorderColor,
-                pipColor = if (enabled) activeColor.fillColor else palette.diePipColor,
-                modifier = Modifier.size(28.dp),
+                borderColor = palette.dieBorderColor,
+                pipColor = palette.diePipColor,
+                lipColor = palette.dieLipColor,
+                modifier = Modifier
+                    .size(30.dp)
+                    .scale(scaleFactor)
+                    .graphicsLayer { rotationZ = tiltDeg },
             )
             Text(
                 text = when {
@@ -516,13 +694,13 @@ private fun DrawScope.drawBoardBackground(
 ) {
     val board = geometry.board
     val cell = geometry.cellSizePx
-    val cornerRadius = cell * 0.55f
+    val cornerRadius = cell * 0.50f
     val isRoyal = palette.theme == BoardTheme.ROYAL_COURTYARD
-    val isRounded = palette.theme == BoardTheme.CLASSIC_ROUNDED || palette.theme == BoardTheme.CLEAN_DARK
+    val isGolden = palette.theme == BoardTheme.GOLDEN_PARLOR
 
-    // 0. Backdrop (Turquoise water or tabletop/slate)
+    // 0. Board Surface Base (Courtyard water or crisp classic white / golden parlor trim)
     drawRoundRect(
-        color = palette.backdropColor,
+        color = palette.boardFrameColor,
         topLeft = Offset.Zero,
         size = Size(geometry.boardSizePx, geometry.boardSizePx),
         cornerRadius = CornerRadius(cornerRadius, cornerRadius),
@@ -530,6 +708,15 @@ private fun DrawScope.drawBoardBackground(
 
     if (isRoyal) {
         drawWaterBackdropAccents(geometry, palette)
+    } else {
+        // Subtle 2.5D top-edge bevel highlight across the board slab
+        drawRoundRect(
+            color = palette.boardBevelHighlightColor,
+            topLeft = Offset(2f, 2f),
+            size = Size(geometry.boardSizePx - 4f, geometry.boardSizePx - 4f),
+            cornerRadius = CornerRadius(cornerRadius, cornerRadius),
+            style = Stroke(width = 2.4f),
+        )
     }
 
     // 1. Corner Yards
@@ -543,49 +730,67 @@ private fun DrawScope.drawBoardBackground(
         val yTop = yardQuad.minOf { it.y }
         val yRight = yardQuad.maxOf { it.x }
         val yBottom = yardQuad.maxOf { it.y }
+        val yardW = yRight - yLeft
+        val yardH = yBottom - yTop
         val yardCorner = CornerRadius(cell * 0.42f, cell * 0.42f)
+
+        // Subtle drop lip under each yard block
+        drawRoundRect(
+            color = Color.Black.copy(alpha = 0.16f),
+            topLeft = Offset(yLeft, yTop + cell * 0.08f),
+            size = Size(yardW, yardH),
+            cornerRadius = yardCorner,
+        )
 
         drawRoundRect(
             color = yardFill,
             topLeft = Offset(yLeft, yTop),
-            size = Size(yRight - yLeft, yBottom - yTop),
+            size = Size(yardW, yardH),
             cornerRadius = yardCorner,
+        )
+
+        // Glossy top sheen across upper quarter of yard
+        drawRoundRect(
+            color = Color.White.copy(alpha = if (isActiveArm) 0.16f else 0.08f),
+            topLeft = Offset(yLeft + cell * 0.08f, yTop + cell * 0.06f),
+            size = Size(yardW - cell * 0.16f, yardH * 0.24f),
+            cornerRadius = CornerRadius(cell * 0.34f, cell * 0.34f),
         )
 
         if (isRoyal) {
             drawYardMandalaWatermark(
                 center = Offset((yLeft + yRight) / 2f, (yTop + yBottom) / 2f),
-                radius = (yRight - yLeft) * 0.46f,
+                radius = yardW * 0.46f,
                 color = armColor.onFillColor.copy(alpha = 0.14f),
                 path = path,
             )
             drawRoundRect(
                 color = palette.boardFrameBorderColor,
                 topLeft = Offset(yLeft, yTop),
-                size = Size(yRight - yLeft, yBottom - yTop),
+                size = Size(yardW, yardH),
                 cornerRadius = yardCorner,
                 style = Stroke(width = 2.2f),
             )
         } else {
-            // Crisp white double border for Classic Rounded & Clean Dark
+            // Crisp double inner frame for Classic Vibrant & Golden Parlor
             val inset = cell * 0.14f
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.85f),
+                color = palette.yardInnerFrameColor.copy(alpha = if (isGolden) 0.88f else 0.92f),
                 topLeft = Offset(yLeft + inset, yTop + inset),
-                size = Size(yRight - yLeft - inset * 2f, yBottom - yTop - inset * 2f),
+                size = Size(yardW - inset * 2f, yardH - inset * 2f),
                 cornerRadius = CornerRadius(cell * 0.32f, cell * 0.32f),
-                style = Stroke(width = 2.2f),
+                style = Stroke(width = 2.4f),
             )
             drawRoundRect(
                 color = palette.boardFrameBorderColor,
                 topLeft = Offset(yLeft, yTop),
-                size = Size(yRight - yLeft, yBottom - yTop),
+                size = Size(yardW, yardH),
                 cornerRadius = yardCorner,
-                style = Stroke(width = 2f),
+                style = Stroke(width = 2.2f),
             )
         }
 
-        // Inner yard card
+        // Inner yard card with subtle recessed rim
         val innerQuad = geometry.yardInnerQuad(arm)
         val innerLeft = innerQuad.minOf { it.x }
         val innerTop = innerQuad.minOf { it.y }
@@ -600,14 +805,14 @@ private fun DrawScope.drawBoardBackground(
             cornerRadius = innerCorner,
         )
         drawRoundRect(
-            color = yardFill.copy(alpha = 0.72f),
+            color = yardFill.copy(alpha = 0.78f),
             topLeft = Offset(innerLeft, innerTop),
             size = Size(innerRight - innerLeft, innerBottom - innerTop),
             cornerRadius = innerCorner,
-            style = Stroke(width = 2f),
+            style = Stroke(width = 2.2f),
         )
 
-        // Yard slot sockets (4 circular slots arranged in a clean row)
+        // Yard slot sockets (4 recessed circular slots arranged in a clean row)
         val socketRadius = geometry.tokenRadiusPx * 1.15f
         for (slot in 0..3) {
             val center = geometry.yardSlotCenter(arm, slot)
@@ -616,11 +821,21 @@ private fun DrawScope.drawBoardBackground(
                 radius = socketRadius,
                 center = center,
             )
+            // Subtle inner shadow at top edge of recessed socket
+            drawArc(
+                color = Color.Black.copy(alpha = 0.16f),
+                startAngle = 195f,
+                sweepAngle = 150f,
+                useCenter = false,
+                topLeft = Offset(center.x - socketRadius * 0.88f, center.y - socketRadius * 0.88f),
+                size = Size(socketRadius * 1.76f, socketRadius * 1.76f),
+                style = Stroke(width = 2.2f, cap = StrokeCap.Round),
+            )
             drawCircle(
                 color = yardFill,
                 radius = socketRadius,
                 center = center,
-                style = Stroke(width = 2f),
+                style = Stroke(width = 2.2f),
             )
         }
     }
@@ -653,107 +868,101 @@ private fun DrawScope.drawBoardBackground(
             fillColor = fillColor,
             borderColor = palette.trackTileBorder,
             lipColor = palette.trackTileLipColor,
-            rounded = isRounded || isRoyal,
+            rounded = true,
             cellSizePx = cell,
             path = path,
         )
 
         if (isStart) {
             val nextCenter = geometry.loopSquareCenter((absIndex + 1) % board.loop)
-            if (isRounded) {
-                drawDoubleChevron(
-                    center = center,
-                    target = nextCenter,
-                    radius = cell * 0.24f,
-                    color = armColors[startArm].onFillColor,
-                    path = path,
-                )
-            } else {
-                drawDirectionChevron(
-                    center = center,
-                    target = nextCenter,
-                    radius = cell * 0.25f,
-                    color = armColors[startArm].onFillColor,
-                    path = path,
-                )
-            }
+            drawStartDirectionArrow(
+                center = center,
+                target = nextCenter,
+                radius = cell * 0.25f,
+                color = armColors[startArm].onFillColor,
+                path = path,
+            )
         } else if (isStar) {
             drawStarGlyph(
                 center = center,
-                outerRadius = cell * 0.30f,
-                innerRadius = cell * 0.13f,
+                outerRadius = cell * 0.31f,
+                innerRadius = cell * 0.14f,
                 color = palette.starIconColor,
                 path = path,
             )
         } else if (absIndex in homeMouthSet) {
-            // Find which arm's home column enters from this mouth square
+            // Single crisp home-entry chevron on the outer edge square
             val mouthArm = (0 until board.arms).firstOrNull { arm ->
                 ((board.start(arm) - 2 + board.loop) % board.loop) == absIndex
             }
             if (mouthArm != null) {
                 val homeEntry = geometry.homeSquareCenter(mouthArm, 0)
-                val arrowColor = armColors[mouthArm].fillColor
-                if (isRounded) {
-                    drawDoubleChevron(
-                        center = center,
-                        target = homeEntry,
-                        radius = cell * 0.22f,
-                        color = arrowColor,
-                        path = path,
-                    )
-                } else {
-                    drawDirectionChevron(
-                        center = center,
-                        target = homeEntry,
-                        radius = cell * 0.24f,
-                        color = arrowColor,
-                        path = path,
-                    )
-                }
+                drawDirectionChevron(
+                    center = center,
+                    target = homeEntry,
+                    radius = cell * 0.24f,
+                    color = armColors[mouthArm].fillColor,
+                    path = path,
+                )
             }
         }
     }
 
-    // 4. Home columns with arm-rotated directional arrows
+    // 4. Home columns (clean colored tiles, no duplicate chevrons inside)
     for (arm in 0 until board.arms) {
         val armColor = armColors[arm]
         val homeFill = if (arm in occupiedArms) armColor.fillColor else armColor.fillColor.copy(alpha = 0.48f)
-        val finishCenter = geometry.finishCenter(arm)
         for (homeIndex in 0..4) {
             val quad = geometry.homeSquareQuad(arm, homeIndex)
             drawTileQuad(
                 quad = quad,
                 fillColor = homeFill,
                 borderColor = palette.trackTileBorder,
-                lipColor = null,
-                rounded = isRounded || isRoyal,
+                lipColor = palette.trackTileLipColor?.copy(alpha = 0.55f),
+                rounded = true,
                 cellSizePx = cell,
                 path = path,
             )
-            if (homeIndex == 0 || homeIndex == 4) {
-                val sqCenter = geometry.homeSquareCenter(arm, homeIndex)
-                drawDirectionChevron(
-                    center = sqCenter,
-                    target = finishCenter,
-                    radius = cell * 0.20f,
-                    color = armColor.onFillColor.copy(alpha = 0.85f),
-                    path = path,
-                )
-            }
         }
     }
 
-    // 5. Center finish triangles with crisp white outlines
+    // 5. Center finish triangles with sharp outlines and subtle inner bevel
     for (arm in 0 until board.arms) {
         val armColor = armColors[arm]
         val finishFill = if (arm in occupiedArms) armColor.fillColor else armColor.fillColor.copy(alpha = 0.48f)
         setPathFromPolygon(path, geometry.finishTriangle(arm))
         drawPath(path = path, color = finishFill)
-        drawPath(path = path, color = palette.centerFinishStroke, style = Stroke(width = 2.4f))
+        drawPath(path = path, color = palette.centerFinishStroke, style = Stroke(width = 2.6f, join = StrokeJoin.Round))
     }
 
     setPathFromPolygon(path, geometry.centerPolygon())
-    drawPath(path = path, color = palette.centerFinishStroke, style = Stroke(width = 2.6f))
+    drawPath(path = path, color = palette.centerFinishStroke, style = Stroke(width = 2.8f, join = StrokeJoin.Round))
+
+    // Center golden/white finish medallion ring
+    val centerPts = geometry.centerPolygon()
+    if (centerPts.isNotEmpty()) {
+        val cx = centerPts.sumOf { it.x.toDouble() }.toFloat() / centerPts.size
+        val cy = centerPts.sumOf { it.y.toDouble() }.toFloat() / centerPts.size
+        val centerPt = Offset(cx, cy)
+        drawCircle(
+            color = palette.centerFinishStroke,
+            radius = cell * 0.34f,
+            center = centerPt,
+        )
+        drawCircle(
+            color = palette.boardFrameBorderColor,
+            radius = cell * 0.34f,
+            center = centerPt,
+            style = Stroke(width = 2.0f),
+        )
+        drawStarGlyph(
+            center = centerPt,
+            outerRadius = cell * 0.22f,
+            innerRadius = cell * 0.10f,
+            color = Color(0xFFF59E0B),
+            path = path,
+        )
+    }
 
     // 6. Royal Courtyard timber bridges linking each yard card to its arm's start square (geometry-derived)
     if (palette.bridgeWoodColor != null && palette.bridgePlankLineColor != null) {
@@ -785,14 +994,22 @@ private fun DrawScope.drawWaterBackdropAccents(
         Offset(s * 0.5f, s * 0.5f),
         Offset(cell * 3f, cell * 7.5f),
         Offset(s - cell * 3f, cell * 7.5f),
+        Offset(cell * 7.5f, cell * 3f),
+        Offset(cell * 7.5f, s - cell * 3f),
     )
     centers.forEachIndexed { idx, c ->
-        val r = cell * (1.2f + idx * 0.45f)
+        val r = cell * (1.1f + (idx % 3) * 0.42f)
         drawCircle(
-            color = palette.backdropAccentColor.copy(alpha = 0.26f),
+            color = palette.backdropAccentColor.copy(alpha = 0.28f),
             radius = r,
             center = c,
-            style = Stroke(width = 1.8f),
+            style = Stroke(width = 2.0f),
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.12f),
+            radius = r * 0.72f,
+            center = c,
+            style = Stroke(width = 1.4f),
         )
     }
 }
@@ -966,9 +1183,8 @@ private fun DrawScope.drawCaptureBurst(
 }
 
 /**
- * Draws tokens as clean, classic 2D vector Ludo pawns/pins (layered circular base, smooth
- * tapered pin silhouette, offset translucent shadow, specular highlight, crisp outline, and
- * distinct [TokenMarker] accessibility emblem) with zero per-frame allocations.
+ * Draws tokens as taller standing 2.5D vector Ludo pawns sorted by Y-coordinate so lower rows
+ * render on top of upper rows, with ground-plane legal halos drawn first and zero per-frame allocations.
  */
 private fun DrawScope.drawPawnTokens(
     tokens: List<RenderedToken>,
@@ -982,164 +1198,82 @@ private fun DrawScope.drawPawnTokens(
     headPath: Path,
     basePath: Path,
 ) {
-    val ordered = tokens.sortedWith(
-        compareBy<RenderedToken> { it.token == activeHopToken }
-            .thenBy { it.isLegal }
-            .thenBy { it.token }
-    )
+    val ordered = sortTokensForDrawing(tokens, activeHopToken)
 
-    for (token in ordered) {
-        val playerColor = players.getOrNull(token.seat)?.color ?: LudoColor.RED
-        val center = token.centerPx
-        val radius = token.radiusPx
-
-        // Pulsing halo ring on legal tokens (static when reduceMotion is active)
-        if (showLegalPulse && token.isLegal) {
-            val ringScale = if (reduceMotion) 1.30f else 1.24f + 0.22f * pulseProgress
-            val ringAlpha = if (reduceMotion) 0.95f else 0.55f + 0.45f * pulseProgress
-            drawCircle(
-                color = palette.legalHighlightGlow.copy(alpha = ringAlpha * 0.44f),
-                radius = radius * (ringScale + 0.14f),
-                center = center,
+    // Pass 1: Ground-plane legal pulse halos beneath all standing pawns
+    if (showLegalPulse) {
+        val ringScale = if (reduceMotion) 1.32f else 1.24f + 0.22f * pulseProgress
+        val ringAlpha = if (reduceMotion) 0.95f else 0.58f + 0.42f * pulseProgress
+        for (token in ordered) {
+            if (!token.isLegal) continue
+            val baseCenter = Offset(token.centerPx.x, token.centerPx.y + token.radiusPx * 0.22f)
+            val rx = token.radiusPx * (ringScale + 0.14f)
+            val ry = rx * 0.72f
+            drawOval(
+                color = palette.legalHighlightGlow.copy(alpha = ringAlpha * 0.48f),
+                topLeft = Offset(baseCenter.x - rx, baseCenter.y - ry),
+                size = Size(rx * 2f, ry * 2f),
             )
-            drawCircle(
+            val irx = token.radiusPx * ringScale
+            val iry = irx * 0.72f
+            drawOval(
                 color = palette.legalHighlightRing.copy(alpha = ringAlpha),
-                radius = radius * ringScale,
-                center = center,
-                style = Stroke(width = 3.2f),
+                topLeft = Offset(baseCenter.x - irx, baseCenter.y - iry),
+                size = Size(irx * 2f, iry * 2f),
+                style = Stroke(width = 3.0f),
             )
         }
+    }
 
-        val baseCenter = Offset(center.x, center.y + radius * 0.18f)
-        val baseRadius = radius * 0.96f
-        val headCenter = Offset(center.x, center.y - radius * 0.22f)
-        val headRadius = radius * 0.68f
-
-        // 1. Offset translucent drop shadow (no blur)
-        drawCircle(
-            color = palette.pawnShadowColor,
-            radius = baseRadius * 1.02f,
-            center = Offset(baseCenter.x + radius * 0.08f, baseCenter.y + radius * 0.16f),
-        )
-
-        // 2. Layered pawn circular base
-        drawCircle(
-            color = playerColor.fillColor,
-            radius = baseRadius,
-            center = baseCenter,
-        )
-        drawCircle(
-            color = palette.pawnOutlineColor,
-            radius = baseRadius,
-            center = baseCenter,
-            style = Stroke(width = (radius * 0.14f).coerceAtLeast(1.5f)),
-        )
-
-        // 3. Smooth tapered pin body bridging base to head
-        basePath.rewind()
-        basePath.moveTo(baseCenter.x - baseRadius * 0.72f, baseCenter.y)
-        basePath.quadraticTo(
-            center.x - headRadius * 0.52f,
-            center.y,
-            headCenter.x - headRadius * 0.88f,
-            headCenter.y + headRadius * 0.18f,
-        )
-        basePath.lineTo(headCenter.x + headRadius * 0.88f, headCenter.y + headRadius * 0.18f)
-        basePath.quadraticTo(
-            center.x + headRadius * 0.52f,
-            center.y,
-            baseCenter.x + baseRadius * 0.72f,
-            baseCenter.y,
-        )
-        basePath.close()
-        drawPath(path = basePath, color = playerColor.fillColor)
-        drawPath(
-            path = basePath,
-            color = palette.pawnOutlineColor,
-            style = Stroke(width = (radius * 0.11f).coerceAtLeast(1.2f), join = StrokeJoin.Round),
-        )
-
-        // 4. Pawn crown/head
-        drawCircle(
-            color = playerColor.fillColor,
-            radius = headRadius,
-            center = headCenter,
-        )
-        // Subtle inner rim
-        drawCircle(
-            color = palette.pawnRimColor.copy(alpha = 0.75f),
-            radius = headRadius * 0.90f,
-            center = headCenter,
-            style = Stroke(width = (radius * 0.09f).coerceAtLeast(1.1f)),
-        )
-        // Crisp outer outline
-        drawCircle(
-            color = palette.pawnOutlineColor,
-            radius = headRadius,
-            center = headCenter,
-            style = Stroke(width = (radius * 0.13f).coerceAtLeast(1.4f)),
-        )
-
-        // 5. Specular highlight crescent on top-left of pawn head
-        drawCircle(
-            color = Color.White.copy(alpha = 0.36f),
-            radius = headRadius * 0.24f,
-            center = Offset(headCenter.x - headRadius * 0.34f, headCenter.y - headRadius * 0.34f),
-        )
-
-        // 6. Distinct geometric accessibility emblem centered on pawn head
-        drawTokenMarker(
-            marker = playerColor.marker,
-            center = headCenter,
-            radius = headRadius * 0.48f,
-            color = playerColor.onFillColor,
-            path = markerPath,
+    // Pass 2: Standing 2.5D pawns sorted by Y-coordinate
+    for (token in ordered) {
+        val playerColor = players.getOrNull(token.seat)?.color ?: LudoColor.RED
+        drawStandingPawn(
+            center = token.centerPx,
+            radius = token.radiusPx,
+            color = playerColor,
+            outlineColor = palette.pawnOutlineColor,
+            rimColor = palette.pawnRimColor,
+            shadowColor = palette.pawnShadowColor,
+            bodyPath = basePath,
+            markerPath = markerPath,
+            headPath = headPath,
         )
     }
 }
 
-private fun DrawScope.drawTokenMarker(
-    marker: TokenMarker,
+private fun DrawScope.drawStartDirectionArrow(
     center: Offset,
+    target: Offset,
     radius: Float,
     color: Color,
     path: Path,
 ) {
-    when (marker) {
-        TokenMarker.CIRCLE -> {
-            drawCircle(
-                color = color,
-                radius = radius,
-                center = center,
-                style = Stroke(width = (radius * 0.42f).coerceAtLeast(1.6f)),
-            )
-        }
-        TokenMarker.TRIANGLE -> {
-            path.rewind()
-            path.moveTo(center.x, center.y - radius)
-            path.lineTo(center.x + radius * 0.9f, center.y + radius * 0.78f)
-            path.lineTo(center.x - radius * 0.9f, center.y + radius * 0.78f)
-            path.close()
-            drawPath(path = path, color = color)
-        }
-        TokenMarker.DIAMOND -> {
-            path.rewind()
-            path.moveTo(center.x, center.y - radius)
-            path.lineTo(center.x + radius, center.y)
-            path.lineTo(center.x, center.y + radius)
-            path.lineTo(center.x - radius, center.y)
-            path.close()
-            drawPath(path = path, color = color)
-        }
-        TokenMarker.SQUARE -> {
-            val half = radius * 0.78f
-            drawRect(
-                color = color,
-                topLeft = Offset(center.x - half, center.y - half),
-                size = Size(half * 2f, half * 2f),
-            )
-        }
-    }
+    val dx = target.x - center.x
+    val dy = target.y - center.y
+    val len = hypot(dx, dy).coerceAtLeast(1f)
+    val ux = dx / len
+    val uy = dy / len
+    val px = -uy
+    val py = ux
+
+    // Clean shaft + single crisp arrowhead
+    drawLine(
+        color = color,
+        start = Offset(center.x - ux * radius * 0.85f, center.y - uy * radius * 0.85f),
+        end = Offset(center.x + ux * radius * 0.65f, center.y + uy * radius * 0.65f),
+        strokeWidth = 3.0f,
+        cap = StrokeCap.Round,
+    )
+    path.rewind()
+    path.moveTo(center.x + ux * radius * 0.05f + px * radius * 0.68f, center.y + uy * radius * 0.05f + py * radius * 0.68f)
+    path.lineTo(center.x + ux * radius * 0.82f, center.y + uy * radius * 0.82f)
+    path.lineTo(center.x + ux * radius * 0.05f - px * radius * 0.68f, center.y + uy * radius * 0.05f - py * radius * 0.68f)
+    drawPath(
+        path = path,
+        color = color,
+        style = Stroke(width = 3.0f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
 }
 
 private fun DrawScope.drawDirectionChevron(
@@ -1165,35 +1299,6 @@ private fun DrawScope.drawDirectionChevron(
         path = path,
         color = color,
         style = Stroke(width = 2.8f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-    )
-}
-
-private fun DrawScope.drawDoubleChevron(
-    center: Offset,
-    target: Offset,
-    radius: Float,
-    color: Color,
-    path: Path,
-) {
-    val dx = target.x - center.x
-    val dy = target.y - center.y
-    val len = hypot(dx, dy).coerceAtLeast(1f)
-    val ux = dx / len
-    val uy = dy / len
-    val shift = radius * 0.45f
-    drawDirectionChevron(
-        center = Offset(center.x - ux * shift, center.y - uy * shift),
-        target = target,
-        radius = radius * 0.78f,
-        color = color,
-        path = path,
-    )
-    drawDirectionChevron(
-        center = Offset(center.x + ux * shift, center.y + uy * shift),
-        target = target,
-        radius = radius * 0.78f,
-        color = color,
-        path = path,
     )
 }
 

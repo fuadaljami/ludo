@@ -21,8 +21,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -91,7 +94,236 @@ fun TokenMarkerSwatch(
 }
 
 /**
- * Pure 2D vector classic Ludo pawn emblem used across Home and Results screens.
+ * Draws a taller standing 2.5D vector Ludo pawn:
+ * soft elliptical ground shadow, 3D rounded base ring, shaded tapered pin body,
+ * glossy spherical head with specular highlight, crisp dark outline, and Okabe-Ito
+ * geometric accessibility marker centered on the head.
+ */
+fun DrawScope.drawStandingPawn(
+    center: Offset,
+    radius: Float,
+    color: LudoColor,
+    outlineColor: Color,
+    rimColor: Color,
+    shadowColor: Color,
+    bodyPath: Path,
+    markerPath: Path,
+    headPath: Path? = null,
+) {
+    val baseCenter = Offset(center.x, center.y + radius * 0.24f)
+    val baseRadius = radius * 0.94f
+    val baseHeight = baseRadius * 1.18f
+    val skirtDrop = radius * 0.14f
+
+    val headRadius = radius * 0.68f
+    val headCenter = Offset(center.x, center.y - radius * 0.44f)
+
+    val darkerShade = lerp(color.fillColor, Color.Black, 0.34f)
+    val lighterShade = lerp(color.fillColor, Color.White, 0.28f)
+
+    // 1. Soft elliptical ground shadow (two stepped translucent ovals, zero blur)
+    drawOval(
+        color = shadowColor.copy(alpha = shadowColor.alpha * 0.45f),
+        topLeft = Offset(
+            baseCenter.x - baseRadius * 1.06f + radius * 0.08f,
+            baseCenter.y - baseHeight * 0.46f + skirtDrop + radius * 0.09f,
+        ),
+        size = Size(baseRadius * 2.12f, baseHeight * 1.08f),
+    )
+    drawOval(
+        color = shadowColor,
+        topLeft = Offset(
+            baseCenter.x - baseRadius * 0.96f + radius * 0.06f,
+            baseCenter.y - baseHeight * 0.42f + skirtDrop + radius * 0.06f,
+        ),
+        size = Size(baseRadius * 1.92f, baseHeight * 0.96f),
+    )
+
+    // 2. Rounded 3D base ring (bottom skirt + top bevel disc)
+    drawOval(
+        color = darkerShade,
+        topLeft = Offset(baseCenter.x - baseRadius, baseCenter.y - baseHeight * 0.5f + skirtDrop),
+        size = Size(baseRadius * 2f, baseHeight),
+    )
+    drawOval(
+        color = outlineColor,
+        topLeft = Offset(baseCenter.x - baseRadius, baseCenter.y - baseHeight * 0.5f + skirtDrop),
+        size = Size(baseRadius * 2f, baseHeight),
+        style = Stroke(width = (radius * 0.13f).coerceAtLeast(1.4f)),
+    )
+    drawOval(
+        color = color.fillColor,
+        topLeft = Offset(baseCenter.x - baseRadius, baseCenter.y - baseHeight * 0.5f),
+        size = Size(baseRadius * 2f, baseHeight),
+    )
+    drawOval(
+        color = lighterShade.copy(alpha = 0.55f),
+        topLeft = Offset(baseCenter.x - baseRadius * 0.84f, baseCenter.y - baseHeight * 0.40f),
+        size = Size(baseRadius * 1.68f, baseHeight * 0.72f),
+        style = Stroke(width = (radius * 0.08f).coerceAtLeast(1f)),
+    )
+    drawOval(
+        color = outlineColor,
+        topLeft = Offset(baseCenter.x - baseRadius, baseCenter.y - baseHeight * 0.5f),
+        size = Size(baseRadius * 2f, baseHeight),
+        style = Stroke(width = (radius * 0.13f).coerceAtLeast(1.4f)),
+    )
+
+    // 3. Shaded tapered pin body bridging base ring to spherical head
+    val neckY = headCenter.y + headRadius * 0.24f
+    val neckHalfW = headRadius * 0.56f
+    val baseAttachHalfW = baseRadius * 0.66f
+    val midY = (baseCenter.y + neckY) * 0.5f
+
+    bodyPath.rewind()
+    bodyPath.moveTo(baseCenter.x - baseAttachHalfW, baseCenter.y - baseHeight * 0.04f)
+    bodyPath.quadraticTo(
+        center.x - neckHalfW * 0.86f,
+        midY,
+        headCenter.x - neckHalfW,
+        neckY,
+    )
+    bodyPath.lineTo(headCenter.x + neckHalfW, neckY)
+    bodyPath.quadraticTo(
+        center.x + neckHalfW * 0.86f,
+        midY,
+        baseCenter.x + baseAttachHalfW,
+        baseCenter.y - baseHeight * 0.04f,
+    )
+    bodyPath.close()
+    drawPath(path = bodyPath, color = color.fillColor)
+
+    // Right-side cylindrical shadow wedge on pin body
+    val shadePath = headPath ?: bodyPath
+    if (headPath != null) {
+        shadePath.rewind()
+        shadePath.moveTo(center.x + neckHalfW * 0.08f, neckY)
+        shadePath.lineTo(headCenter.x + neckHalfW, neckY)
+        shadePath.quadraticTo(
+            center.x + neckHalfW * 0.86f,
+            midY,
+            baseCenter.x + baseAttachHalfW,
+            baseCenter.y - baseHeight * 0.04f,
+        )
+        shadePath.lineTo(baseCenter.x + baseAttachHalfW * 0.14f, baseCenter.y - baseHeight * 0.02f)
+        shadePath.close()
+        drawPath(path = shadePath, color = Color.Black.copy(alpha = 0.20f))
+
+        // Left-side cylindrical highlight sliver
+        shadePath.rewind()
+        shadePath.moveTo(baseCenter.x - baseAttachHalfW * 0.82f, baseCenter.y - baseHeight * 0.05f)
+        shadePath.quadraticTo(
+            center.x - neckHalfW * 0.72f,
+            midY,
+            headCenter.x - neckHalfW * 0.82f,
+            neckY,
+        )
+        shadePath.lineTo(headCenter.x - neckHalfW * 0.34f, neckY)
+        shadePath.quadraticTo(
+            center.x - neckHalfW * 0.36f,
+            midY,
+            baseCenter.x - baseAttachHalfW * 0.42f,
+            baseCenter.y - baseHeight * 0.05f,
+        )
+        shadePath.close()
+        drawPath(path = shadePath, color = Color.White.copy(alpha = 0.24f))
+    }
+
+    drawPath(
+        path = bodyPath,
+        color = outlineColor,
+        style = Stroke(width = (radius * 0.11f).coerceAtLeast(1.2f), join = StrokeJoin.Round),
+    )
+
+    // 4. Glossy spherical head
+    drawCircle(color = color.fillColor, radius = headRadius, center = headCenter)
+    // Lower-right spherical shadow crescent
+    drawArc(
+        color = Color.Black.copy(alpha = 0.18f),
+        startAngle = -15f,
+        sweepAngle = 145f,
+        useCenter = false,
+        topLeft = Offset(headCenter.x - headRadius * 0.86f, headCenter.y - headRadius * 0.86f),
+        size = Size(headRadius * 1.72f, headRadius * 1.72f),
+        style = Stroke(width = headRadius * 0.24f, cap = StrokeCap.Round),
+    )
+    // Inner top-left rim highlight
+    drawCircle(
+        color = rimColor.copy(alpha = 0.70f),
+        radius = headRadius * 0.88f,
+        center = headCenter,
+        style = Stroke(width = (radius * 0.08f).coerceAtLeast(1.0f)),
+    )
+    // Crisp dark outline
+    drawCircle(
+        color = outlineColor,
+        radius = headRadius,
+        center = headCenter,
+        style = Stroke(width = (radius * 0.13f).coerceAtLeast(1.4f)),
+    )
+    // Specular highlight dot on top-left of sphere
+    drawOval(
+        color = Color.White.copy(alpha = 0.48f),
+        topLeft = Offset(headCenter.x - headRadius * 0.56f, headCenter.y - headRadius * 0.62f),
+        size = Size(headRadius * 0.46f, headRadius * 0.30f),
+    )
+
+    // 5. Okabe-Ito geometric accessibility marker centered cleanly on the head
+    drawPawnMarker(
+        marker = color.marker,
+        center = headCenter,
+        radius = headRadius * 0.48f,
+        color = color.onFillColor,
+        path = markerPath,
+    )
+}
+
+fun DrawScope.drawPawnMarker(
+    marker: TokenMarker,
+    center: Offset,
+    radius: Float,
+    color: Color,
+    path: Path,
+) {
+    when (marker) {
+        TokenMarker.CIRCLE -> {
+            drawCircle(
+                color = color,
+                radius = radius,
+                center = center,
+                style = Stroke(width = (radius * 0.44f).coerceAtLeast(1.6f)),
+            )
+        }
+        TokenMarker.TRIANGLE -> {
+            path.rewind()
+            path.moveTo(center.x, center.y - radius)
+            path.lineTo(center.x + radius * 0.9f, center.y + radius * 0.78f)
+            path.lineTo(center.x - radius * 0.9f, center.y + radius * 0.78f)
+            path.close()
+            drawPath(path = path, color = color)
+        }
+        TokenMarker.DIAMOND -> {
+            path.rewind()
+            path.moveTo(center.x, center.y - radius)
+            path.lineTo(center.x + radius, center.y)
+            path.lineTo(center.x, center.y + radius)
+            path.lineTo(center.x - radius, center.y)
+            path.close()
+            drawPath(path = path, color = color)
+        }
+        TokenMarker.SQUARE -> {
+            val half = radius * 0.78f
+            drawRect(
+                color = color,
+                topLeft = Offset(center.x - half, center.y - half),
+                size = Size(half * 2f, half * 2f),
+            )
+        }
+    }
+}
+
+/**
+ * Pure 2.5D vector standing Ludo pawn emblem used across Home, Setup, and Results screens.
  */
 @Composable
 fun VectorPawnEmblem(
@@ -100,110 +332,26 @@ fun VectorPawnEmblem(
     sizeDp: Int = 36,
 ) {
     val bodyPath = remember { Path() }
+    val shadePath = remember { Path() }
     val markerPath = remember { Path() }
     Canvas(modifier = modifier.size(sizeDp.dp)) {
-        val r = size.minDimension * 0.38f
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val baseCenter = Offset(cx, cy + r * 0.34f)
-        val baseRadius = r * 0.96f
-        val headCenter = Offset(cx, cy - r * 0.24f)
-        val headRadius = r * 0.68f
-
-        drawCircle(
-            color = Color.Black.copy(alpha = 0.22f),
-            radius = baseRadius,
-            center = Offset(baseCenter.x + r * 0.08f, baseCenter.y + r * 0.16f),
+        drawStandingPawn(
+            center = Offset(size.width / 2f, size.height * 0.56f),
+            radius = size.minDimension * 0.36f,
+            color = color,
+            outlineColor = Color(0xFF14181F),
+            rimColor = Color.White,
+            shadowColor = Color(0x45000000),
+            bodyPath = bodyPath,
+            markerPath = markerPath,
+            headPath = shadePath,
         )
-        drawCircle(color = color.fillColor, radius = baseRadius, center = baseCenter)
-        drawCircle(
-            color = Color(0xFF14181F),
-            radius = baseRadius,
-            center = baseCenter,
-            style = Stroke(width = 2f),
-        )
-
-        bodyPath.rewind()
-        bodyPath.moveTo(baseCenter.x - baseRadius * 0.72f, baseCenter.y)
-        bodyPath.quadraticTo(
-            cx - headRadius * 0.52f,
-            cy,
-            headCenter.x - headRadius * 0.88f,
-            headCenter.y + headRadius * 0.18f,
-        )
-        bodyPath.lineTo(headCenter.x + headRadius * 0.88f, headCenter.y + headRadius * 0.18f)
-        bodyPath.quadraticTo(
-            cx + headRadius * 0.52f,
-            cy,
-            baseCenter.x + baseRadius * 0.72f,
-            baseCenter.y,
-        )
-        bodyPath.close()
-        drawPath(path = bodyPath, color = color.fillColor)
-        drawPath(
-            path = bodyPath,
-            color = Color(0xFF14181F),
-            style = Stroke(width = 1.6f, join = StrokeJoin.Round),
-        )
-
-        drawCircle(color = color.fillColor, radius = headRadius, center = headCenter)
-        drawCircle(
-            color = Color.White.copy(alpha = 0.75f),
-            radius = headRadius * 0.90f,
-            center = headCenter,
-            style = Stroke(width = 1.3f),
-        )
-        drawCircle(
-            color = Color(0xFF14181F),
-            radius = headRadius,
-            center = headCenter,
-            style = Stroke(width = 1.8f),
-        )
-        drawCircle(
-            color = Color.White.copy(alpha = 0.36f),
-            radius = headRadius * 0.24f,
-            center = Offset(headCenter.x - headRadius * 0.34f, headCenter.y - headRadius * 0.34f),
-        )
-
-        val mr = headRadius * 0.46f
-        when (color.marker) {
-            TokenMarker.CIRCLE -> drawCircle(
-                color = color.onFillColor,
-                radius = mr,
-                center = headCenter,
-                style = Stroke(width = 1.8f),
-            )
-            TokenMarker.TRIANGLE -> {
-                markerPath.rewind()
-                markerPath.moveTo(headCenter.x, headCenter.y - mr)
-                markerPath.lineTo(headCenter.x + mr * 0.9f, headCenter.y + mr * 0.78f)
-                markerPath.lineTo(headCenter.x - mr * 0.9f, headCenter.y + mr * 0.78f)
-                markerPath.close()
-                drawPath(path = markerPath, color = color.onFillColor)
-            }
-            TokenMarker.DIAMOND -> {
-                markerPath.rewind()
-                markerPath.moveTo(headCenter.x, headCenter.y - mr)
-                markerPath.lineTo(headCenter.x + mr, headCenter.y)
-                markerPath.lineTo(headCenter.x, headCenter.y + mr)
-                markerPath.lineTo(headCenter.x - mr, headCenter.y)
-                markerPath.close()
-                drawPath(path = markerPath, color = color.onFillColor)
-            }
-            TokenMarker.SQUARE -> {
-                val half = mr * 0.78f
-                drawRect(
-                    color = color.onFillColor,
-                    topLeft = Offset(headCenter.x - half, headCenter.y - half),
-                    size = Size(half * 2f, half * 2f),
-                )
-            }
-        }
     }
 }
 
 /**
- * Physical-looking 2D vector pipped die face reused by both the in-yard die and external tray fallback.
+ * Chunky shaded 3D-looking rounded white die face with high-contrast dark charcoal/black pips,
+ * reused by the in-yard die, external tray fallback, and Recent Rolls strip.
  */
 @Composable
 fun PhysicalDiceFaceCanvas(
@@ -212,40 +360,65 @@ fun PhysicalDiceFaceCanvas(
     borderColor: Color,
     pipColor: Color,
     modifier: Modifier = Modifier,
+    lipColor: Color = Color(0xFFCBD5E1),
 ) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val corner = CornerRadius(w * 0.22f, h * 0.22f)
-        val pipRadius = size.minDimension * 0.105f
+        val corner = CornerRadius(w * 0.24f, h * 0.24f)
+        val pipRadius = size.minDimension * 0.125f
+        val lipDrop = (h * 0.10f).coerceAtLeast(2f)
+        val faceHeight = (h - lipDrop).coerceAtLeast(1f)
 
-        // Subtle beveled bottom shadow lip
+        // Drop shadow under die
         drawRoundRect(
-            color = borderColor.copy(alpha = 0.28f),
-            topLeft = Offset(0f, h * 0.06f),
-            size = size,
+            color = Color.Black.copy(alpha = 0.20f),
+            topLeft = Offset(0f, lipDrop * 1.15f),
+            size = Size(w, faceHeight),
             cornerRadius = corner,
         )
+        // 3D bottom lip
         drawRoundRect(
-            color = faceColor,
-            topLeft = Offset.Zero,
-            size = size,
+            color = lipColor,
+            topLeft = Offset(0f, lipDrop),
+            size = Size(w, faceHeight),
             cornerRadius = corner,
         )
         drawRoundRect(
             color = borderColor,
-            topLeft = Offset.Zero,
-            size = size,
+            topLeft = Offset(0f, lipDrop),
+            size = Size(w, faceHeight),
             cornerRadius = corner,
-            style = Stroke(width = 2.2f),
+            style = Stroke(width = 1.6f),
+        )
+        // Main top face
+        drawRoundRect(
+            color = faceColor,
+            topLeft = Offset.Zero,
+            size = Size(w, faceHeight),
+            cornerRadius = corner,
+        )
+        // Subtle glossy top edge highlight
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.75f),
+            topLeft = Offset(w * 0.08f, faceHeight * 0.06f),
+            size = Size(w * 0.84f, faceHeight * 0.18f),
+            cornerRadius = CornerRadius(w * 0.12f, h * 0.12f),
+        )
+        drawRoundRect(
+            color = borderColor,
+            topLeft = Offset.Zero,
+            size = Size(w, faceHeight),
+            cornerRadius = corner,
+            style = Stroke(width = 2.0f),
         )
 
-        val left = w * 0.27f
+        val left = w * 0.26f
         val midX = w * 0.50f
-        val right = w * 0.73f
-        val top = h * 0.27f
-        val midY = h * 0.50f
-        val bottom = h * 0.73f
+        val right = w * 0.74f
+        val top = faceHeight * 0.26f
+        val midY = faceHeight * 0.50f
+        val bottom = faceHeight * 0.74f
 
         val pips: List<Offset> = when (value) {
             1 -> listOf(Offset(midX, midY))
@@ -325,8 +498,8 @@ fun DiceControlButton(
             PhysicalDiceFaceCanvas(
                 value = value,
                 faceColor = Color.White,
-                borderColor = if (enabled) activeColor.fillColor else MaterialTheme.colorScheme.outline,
-                pipColor = if (enabled) activeColor.fillColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                borderColor = if (enabled) Color(0xFF1E293B) else MaterialTheme.colorScheme.outline,
+                pipColor = Color(0xFF111827),
                 modifier = Modifier.size(40.dp),
             )
             Text(

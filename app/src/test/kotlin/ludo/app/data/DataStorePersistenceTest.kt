@@ -202,7 +202,7 @@ class DataStorePersistenceTest {
         repo1.setHapticsEnabled(false)
         repo1.setAnimationSpeed(AnimationSpeed.FAST)
         repo1.setAutoPlaySingleMove(false)
-        repo1.setBoardTheme(BoardTheme.CLEAN_DARK)
+        repo1.setBoardTheme(BoardTheme.CLASSIC_VIBRANT)
 
         val updated = repo1.settings.first()
         assertEquals(
@@ -211,7 +211,7 @@ class DataStorePersistenceTest {
                 hapticsEnabled = false,
                 animationSpeed = AnimationSpeed.FAST,
                 autoPlaySingleMove = false,
-                boardTheme = BoardTheme.CLEAN_DARK,
+                boardTheme = BoardTheme.CLASSIC_VIBRANT,
             ),
             updated,
         )

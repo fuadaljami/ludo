@@ -6,6 +6,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import ludo.app.model.BoardTheme
 import ludo.app.model.LudoColor
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,6 +43,10 @@ class BoardThemeContrastTest {
 
     @Test
     fun allThreeBoardThemes_meetWcagAaTextAndNonTextTokenContrast() {
+        assertEquals(
+            setOf(BoardTheme.ROYAL_COURTYARD, BoardTheme.CLASSIC_VIBRANT, BoardTheme.GOLDEN_PARLOR),
+            BoardTheme.entries.toSet(),
+        )
         for (theme in BoardTheme.entries) {
             val p = BoardThemePalette.forTheme(theme)
             val prefix = theme.name
@@ -54,6 +59,8 @@ class BoardThemeContrastTest {
             assertWcagAaText(p.hudPrimaryText, p.hudSurfaceColor, "$prefix hudPrimary/hudSurface")
             assertWcagAaText(p.hudSecondaryText, p.hudSurfaceColor, "$prefix hudSecondary/hudSurface")
             assertWcagAaText(p.diePipColor, p.dieFaceBackground, "$prefix diePip/dieFace")
+            assertWcagAaText(p.onPrimaryActionText, p.primaryActionColor, "$prefix onPrimaryAction/primaryAction")
+            assertWcagAaText(p.onSecondaryActionText, p.secondaryActionColor, "$prefix onSecondaryAction/secondaryAction")
 
             // 2. Non-text graphics contrast (>= 3.0:1):
             // Pawn outline vs track tiles, star tile, and yard card/sockets
@@ -66,6 +73,12 @@ class BoardThemeContrastTest {
             // Star emblem vs star tile background
             assertNonTextContrast(p.starIconColor, p.starTileBackground, "$prefix starIcon/starTile")
 
+            // Text on themed gradient/water backdrops (>= 4.5:1 WCAG AA)
+            assertWcagAaText(p.onBackdropTextPrimary, p.backdropColor, "$prefix onBackdropPrimary/top")
+            assertWcagAaText(p.onBackdropTextPrimary, p.backdropBottomColor, "$prefix onBackdropPrimary/bottom")
+            assertWcagAaText(p.onBackdropTextSecondary, p.backdropColor, "$prefix onBackdropSecondary/top")
+            assertWcagAaText(p.onBackdropTextSecondary, p.backdropBottomColor, "$prefix onBackdropSecondary/bottom")
+
             // Token marker on token fill (>= 3.0:1)
             for (ludoColor in LudoColor.entries) {
                 assertNonTextContrast(
@@ -73,27 +86,6 @@ class BoardThemeContrastTest {
                     ludoColor.fillColor,
                     "$prefix ${ludoColor.name} marker/fill",
                 )
-            }
-
-            // On Clean Dark, token fill itself also meets >= 3.0:1 against dark track tiles & yard sockets
-            if (theme == BoardTheme.CLEAN_DARK) {
-                for (ludoColor in LudoColor.entries) {
-                    assertNonTextContrast(
-                        ludoColor.fillColor,
-                        p.trackTilePrimary,
-                        "$prefix ${ludoColor.name} fill/trackPrimary",
-                    )
-                    assertNonTextContrast(
-                        ludoColor.fillColor,
-                        p.trackTileAlternate,
-                        "$prefix ${ludoColor.name} fill/trackAlt",
-                    )
-                    assertNonTextContrast(
-                        ludoColor.fillColor,
-                        p.yardSocketFill,
-                        "$prefix ${ludoColor.name} fill/yardSocket",
-                    )
-                }
             }
         }
     }

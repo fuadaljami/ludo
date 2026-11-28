@@ -15,14 +15,16 @@ import ludo.app.R
 
 enum class SoundEffect {
     DICE_RATTLE,
+    DICE_SIX,
     TOKEN_HOP,
     CAPTURE,
-    BONUS_ROLL,
+    PAWN_HOME,
     VICTORY,
 }
 
 interface SoundPlayer {
     fun play(effect: SoundEffect)
+    fun setMuted(muted: Boolean) = Unit
     fun release()
 }
 
@@ -32,9 +34,9 @@ object NoOpSoundPlayer : SoundPlayer {
 }
 
 /**
- * [SoundPlayer] backed by Android's [SoundPool]. Loads `res/raw` WAV effects off the main thread
- * in `init`, silently skips playback if an effect has not finished loading yet, and releases
- * native resources cleanly in [release].
+ * [SoundPlayer] backed by Android's [SoundPool] (`maxStreams = 6` so overlapping rattle, hop,
+ * and capture effects never clip). Loads `res/raw` WAV effects off the main thread in `init`,
+ * respects [setMuted] immediately, and releases native resources cleanly in [release].
  */
 class SoundPoolSoundPlayer(
     context: Context,
@@ -44,11 +46,12 @@ class SoundPoolSoundPlayer(
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(ioDispatcher + SupervisorJob())
     private val released = AtomicBoolean(false)
+    private val muted = AtomicBoolean(false)
     private val soundIds = ConcurrentHashMap<SoundEffect, Int>()
     private val loadedSampleIds = ConcurrentHashMap.newKeySet<Int>()
 
     private val soundPool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(4)
+        .setMaxStreams(6)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
@@ -68,9 +71,10 @@ class SoundPoolSoundPlayer(
             if (released.get()) return@launch
             val rawMap = mapOf(
                 SoundEffect.DICE_RATTLE to R.raw.dice_rattle,
+                SoundEffect.DICE_SIX to R.raw.dice_six,
                 SoundEffect.TOKEN_HOP to R.raw.token_hop,
                 SoundEffect.CAPTURE to R.raw.capture,
-                SoundEffect.BONUS_ROLL to R.raw.bonus_roll,
+                SoundEffect.PAWN_HOME to R.raw.pawn_home,
                 SoundEffect.VICTORY to R.raw.victory,
             )
             for ((effect, resId) in rawMap) {
@@ -86,11 +90,19 @@ class SoundPoolSoundPlayer(
     }
 
     override fun play(effect: SoundEffect) {
-        if (released.get()) return
+        if (released.get() || muted.get()) return
         val sampleId = soundIds[effect] ?: return
         if (!loadedSampleIds.contains(sampleId)) return
         runCatching {
             soundPool.play(sampleId, 1f, 1f, 1, 0, 1f)
+        }
+    }
+
+    override fun setMuted(muted: Boolean) {
+        this.muted.set(muted)
+        if (released.get()) return
+        if (muted) {
+            runCatching { soundPool.autoPause() }
         }
     }
 

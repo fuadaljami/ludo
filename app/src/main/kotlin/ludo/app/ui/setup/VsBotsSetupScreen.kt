@@ -2,282 +2,346 @@ package ludo.app.ui.setup
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ludo.app.model.BoardTheme
 import ludo.app.model.BotDifficulty
 import ludo.app.model.LudoColor
 import ludo.app.model.PlayerController
 import ludo.app.model.PlayerSetupConfig
-import ludo.app.ui.board.TokenMarkerSwatch
+import ludo.app.ui.board.BoardThemePalette
 import ludo.app.ui.board.VectorPawnEmblem
+import ludo.app.ui.components.BackArrowIcon
+import ludo.app.ui.components.BotRobotIcon
+import ludo.app.ui.components.EditPencilIcon
+import ludo.app.ui.components.Game3DButton
+import ludo.app.ui.components.Game3DChoiceChip
+import ludo.app.ui.components.Game3DIconButton
+import ludo.app.ui.components.GamePanelCard
+import ludo.app.ui.components.PlayTriangleIcon
+import ludo.app.ui.components.ThemedAppBackdrop
 
 private val DifficultyListSaver = listSaver<List<BotDifficulty>, String>(
     save = { list -> list.map { it.name } },
     restore = { names -> names.map { BotDifficulty.valueOf(it) } },
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun VsBotsSetupScreen(
     onBack: () -> Unit,
     onStartMatch: (List<PlayerSetupConfig>) -> Unit,
     modifier: Modifier = Modifier,
+    boardTheme: BoardTheme = BoardTheme.ROYAL_COURTYARD,
 ) {
+    val palette = remember(boardTheme) { BoardThemePalette.forTheme(boardTheme) }
     var totalPlayers by rememberSaveable { mutableIntStateOf(4) }
     var humanName by rememberSaveable { mutableStateOf("") }
     var humanColor by rememberSaveable { mutableStateOf(LudoColor.RED) }
     var botDifficulties by rememberSaveable(stateSaver = DifficultyListSaver) {
         mutableStateOf(listOf(BotDifficulty.MEDIUM, BotDifficulty.MEDIUM, BotDifficulty.MEDIUM))
     }
+    var editingHumanName by rememberSaveable { mutableStateOf(false) }
 
     val botColors = LudoColor.entries.filter { it != humanColor }
+    val displayHumanName = humanName.trim().ifEmpty { "You" }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = { Text("Play vs Bots Setup") },
-                navigationIcon = {
-                    OutlinedButton(
-                        onClick = onBack,
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Text("Back")
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(
-                modifier = Modifier.widthIn(max = 520.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Text(
-                    text = "Total Players (4-arm board)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
+    ThemedAppBackdrop(palette = palette, modifier = modifier) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    (2..4).forEach { count ->
-                        FilterChip(
-                            selected = totalPlayers == count,
-                            onClick = { totalPlayers = count },
-                            label = { Text("$count Players") },
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp),
-                        )
-                    }
-                }
-
-                // Human seat card (Seat 0)
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.5.dp, humanColor.fillColor),
-                    tonalElevation = 1.dp,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    Game3DIconButton(
+                        onClick = onBack,
+                        containerColor = palette.hudSurfaceColor,
+                        contentColor = palette.hudPrimaryText,
+                        lipColor = palette.hudSurfaceLipColor,
+                        borderColor = palette.hudSurfaceBorderColor,
+                        modifier = Modifier.semantics { contentDescription = "Back" },
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            VectorPawnEmblem(color = humanColor, sizeDp = 30)
-                            Text(
-                                text = "You (Human)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(modifier = Modifier.weight(1f))
-                            Text(
-                                text = humanColor.displayName,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = humanName,
-                            onValueChange = { humanName = it.take(18) },
-                            singleLine = true,
-                            label = { Text("Your name (optional)") },
-                            placeholder = { Text("You") },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            LudoColor.entries.forEach { colorOption ->
-                                FilterChip(
-                                    selected = humanColor == colorOption,
-                                    onClick = { humanColor = colorOption },
-                                    leadingIcon = {
-                                        TokenMarkerSwatch(color = colorOption, sizeDp = 18)
-                                    },
-                                    label = { Text(colorOption.displayName) },
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .semantics {
-                                            contentDescription = "Your color ${colorOption.displayName}"
-                                        },
+                        BackArrowIcon(tint = palette.hudPrimaryText, size = 20.dp)
+                    }
+                    Text(
+                        text = "Play vs Bots Setup",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.onBackdropTextPrimary,
+                    )
+                }
+            },
+            bottomBar = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Game3DButton(
+                        onClick = {
+                            val players = buildList {
+                                add(
+                                    PlayerSetupConfig(
+                                        name = displayHumanName,
+                                        color = humanColor,
+                                        controller = PlayerController.Human,
+                                    ),
                                 )
+                                for (botIndex in 0 until (totalPlayers - 1)) {
+                                    val diff = botDifficulties[botIndex]
+                                    add(
+                                        PlayerSetupConfig(
+                                            name = "Bot ${botIndex + 1}",
+                                            color = botColors[botIndex],
+                                            controller = PlayerController.Bot(diff),
+                                        ),
+                                    )
+                                }
                             }
-                        }
+                            onStartMatch(players)
+                        },
+                        containerColor = palette.primaryActionColor,
+                        contentColor = palette.onPrimaryActionText,
+                        lipColor = palette.primaryActionLipColor,
+                        borderColor = palette.primaryActionLipColor,
+                        minHeight = 54.dp,
+                        modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+                    ) {
+                        PlayTriangleIcon(tint = palette.onPrimaryActionText, size = 20.dp)
+                        Text(
+                            text = "Start Match",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = palette.onPrimaryActionText,
+                        )
                     }
                 }
+            },
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Column(
+                    modifier = Modifier.widthIn(max = 520.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        (2..4).forEach { count ->
+                            Game3DChoiceChip(
+                                selected = totalPlayers == count,
+                                onClick = { totalPlayers = count },
+                                label = "$count Players",
+                                selectedColor = palette.primaryActionColor,
+                                selectedTextColor = palette.onPrimaryActionText,
+                                unselectedColor = palette.hudSurfaceColor,
+                                unselectedTextColor = palette.hudPrimaryText,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
 
-                // Bot cards (Seats 1 .. totalPlayers - 1)
-                for (botIndex in 0 until (totalPlayers - 1)) {
-                    val botColor = botColors[botIndex]
-                    val difficulty = botDifficulties[botIndex]
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.5.dp, botColor.fillColor),
-                        tonalElevation = 1.dp,
+                    // Human seat card (Seat 0)
+                    GamePanelCard(
+                        palette = palette,
+                        borderColor = humanColor.fillColor,
+                        cornerRadius = 16.dp,
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                VectorPawnEmblem(color = botColor, sizeDp = 30)
+                                VectorPawnEmblem(color = humanColor, sizeDp = 26)
+                                Surface(
+                                    onClick = { editingHumanName = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = humanColor.tintColor.copy(alpha = 0.65f),
+                                    border = BorderStroke(1.dp, humanColor.fillColor.copy(alpha = 0.45f)),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = if (humanName.isBlank()) "You (Human)" else displayHumanName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF1A1C1E),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        EditPencilIcon(tint = Color(0xFF474C52), size = 14.dp)
+                                    }
+                                }
                                 Text(
-                                    text = "Bot ${botIndex + 1}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Spacer(modifier = Modifier.weight(1f))
-                                Text(
-                                    text = botColor.displayName,
+                                    text = humanColor.displayName,
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.hudSecondaryText,
                                 )
                             }
 
+                            // All 4 color swatches on one horizontal row
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                BotDifficulty.entries.forEach { option ->
-                                    FilterChip(
-                                        selected = difficulty == option,
-                                        onClick = {
-                                            val updated = botDifficulties.toMutableList()
-                                            updated[botIndex] = option
-                                            botDifficulties = updated
-                                        },
-                                        label = { Text(option.label) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .semantics {
-                                                contentDescription = "Bot ${botIndex + 1} difficulty ${option.label}"
-                                            },
+                                LudoColor.entries.forEach { colorOption ->
+                                    SetupColorSwatchButton(
+                                        colorOption = colorOption,
+                                        selected = humanColor == colorOption,
+                                        contentDescriptionText = "Your color ${colorOption.displayName}",
+                                        onClick = { humanColor = colorOption },
+                                        modifier = Modifier.weight(1f),
                                     )
                                 }
                             }
                         }
                     }
-                }
 
-                Button(
-                    onClick = {
-                        val players = buildList {
-                            add(
-                                PlayerSetupConfig(
-                                    name = humanName.trim().ifEmpty { "You" },
-                                    color = humanColor,
-                                    controller = PlayerController.Human,
-                                ),
-                            )
-                            for (botIndex in 0 until (totalPlayers - 1)) {
-                                val diff = botDifficulties[botIndex]
-                                add(
-                                    PlayerSetupConfig(
-                                        name = "Bot ${botIndex + 1}",
-                                        color = botColors[botIndex],
-                                        controller = PlayerController.Bot(diff),
-                                    ),
-                                )
+                    // Bot cards (Seats 1 .. totalPlayers - 1)
+                    for (botIndex in 0 until (totalPlayers - 1)) {
+                        val botColor = botColors[botIndex]
+                        val difficulty = botDifficulties[botIndex]
+                        GamePanelCard(
+                            palette = palette,
+                            borderColor = botColor.fillColor,
+                            cornerRadius = 16.dp,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    VectorPawnEmblem(color = botColor, sizeDp = 24)
+                                    BotRobotIcon(
+                                        tint = palette.hudPrimaryText,
+                                        size = 18.dp,
+                                        eyeCutoutColor = palette.hudSurfaceColor,
+                                    )
+                                    Text(
+                                        text = "Bot ${botIndex + 1}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.hudPrimaryText,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = botColor.displayName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.hudSecondaryText,
+                                    )
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    BotDifficulty.entries.forEach { option ->
+                                        Game3DChoiceChip(
+                                            selected = difficulty == option,
+                                            onClick = {
+                                                val updated = botDifficulties.toMutableList()
+                                                updated[botIndex] = option
+                                                botDifficulties = updated
+                                            },
+                                            label = option.shortLabel,
+                                            selectedColor = botColor.fillColor,
+                                            selectedTextColor = botColor.onFillColor,
+                                            unselectedColor = Color(0xFFF1F5F9),
+                                            unselectedTextColor = Color(0xFF1E293B),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .semantics {
+                                                    contentDescription = "Bot ${botIndex + 1} difficulty ${option.label}"
+                                                },
+                                        )
+                                    }
+                                }
                             }
                         }
-                        onStartMatch(players)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 56.dp),
-                ) {
-                    Text(
-                        text = "Start Match",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    }
                 }
             }
         }
+    }
+
+    if (editingHumanName) {
+        NameEditDialog(
+            title = "Your Name",
+            initialValue = humanName,
+            placeholder = "You",
+            onDismiss = { editingHumanName = false },
+            onConfirm = { newName ->
+                humanName = newName.take(18)
+                editingHumanName = false
+            },
+        )
     }
 }

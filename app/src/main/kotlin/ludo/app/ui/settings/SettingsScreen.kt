@@ -15,25 +15,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -46,8 +45,12 @@ import ludo.app.model.AppSettings
 import ludo.app.model.BoardTheme
 import ludo.app.model.LudoColor
 import ludo.app.ui.board.BoardThemePalette
+import ludo.app.ui.components.BackArrowIcon
+import ludo.app.ui.components.Game3DChoiceChip
+import ludo.app.ui.components.Game3DIconButton
+import ludo.app.ui.components.GamePanelCard
+import ludo.app.ui.components.ThemedAppBackdrop
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
@@ -59,140 +62,154 @@ fun SettingsScreen(
     onSelectTheme: (BoardTheme) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings") },
-                navigationIcon = {
-                    OutlinedButton(
+    val palette = remember(settings.boardTheme) { BoardThemePalette.forTheme(settings.boardTheme) }
+
+    ThemedAppBackdrop(palette = palette, modifier = modifier) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Game3DIconButton(
                         onClick = onBack,
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        containerColor = palette.hudSurfaceColor,
+                        contentColor = palette.hudPrimaryText,
+                        lipColor = palette.hudSurfaceLipColor,
+                        borderColor = palette.hudSurfaceBorderColor,
+                        modifier = Modifier.semantics { contentDescription = "Back" },
                     ) {
-                        Text("Back")
+                        BackArrowIcon(tint = palette.hudPrimaryText, size = 20.dp)
                     }
-                },
-            )
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(
-                modifier = Modifier.widthIn(max = 520.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            text = "Audio & Feedback",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-
-                        SettingToggleRow(
-                            title = "Sound Effects",
-                            subtitle = "Dice rattle, token hops, captures, and victory chime",
-                            checked = settings.soundEnabled,
-                            onCheckedChange = onToggleSound,
-                        )
-
-                        SettingToggleRow(
-                            title = "Haptic Feedback",
-                            subtitle = "Subtle vibration on dice results and captures",
-                            checked = settings.hapticsEnabled,
-                            onCheckedChange = onToggleHaptics,
-                        )
-                    }
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.onBackdropTextPrimary,
+                    )
                 }
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            },
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Column(
+                    modifier = Modifier.widthIn(max = 520.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            text = "Gameplay & Pace",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-
-                        Text(
-                            text = "Animation Speed",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    GamePanelCard(palette = palette, cornerRadius = 18.dp) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            AnimationSpeed.entries.forEach { speed ->
-                                FilterChip(
-                                    selected = settings.animationSpeed == speed,
-                                    onClick = { onSelectSpeed(speed) },
-                                    label = { Text(speed.label) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .defaultMinSize(minHeight = 48.dp),
+                            Text(
+                                text = "Audio & Feedback",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.hudPrimaryText,
+                            )
+
+                            SettingToggleRow(
+                                title = "Sound Effects",
+                                subtitle = "Dice rattle, token hops, captures, and victory chime",
+                                checked = settings.soundEnabled,
+                                palette = palette,
+                                onCheckedChange = onToggleSound,
+                            )
+
+                            SettingToggleRow(
+                                title = "Haptic Feedback",
+                                subtitle = "Subtle vibration on dice results and captures",
+                                checked = settings.hapticsEnabled,
+                                palette = palette,
+                                onCheckedChange = onToggleHaptics,
+                            )
+                        }
+                    }
+
+                    GamePanelCard(palette = palette, cornerRadius = 18.dp) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "Gameplay & Pace",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.hudPrimaryText,
+                            )
+
+                            Text(
+                                text = "Animation Speed",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.hudSecondaryText,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                AnimationSpeed.entries.forEach { speed ->
+                                    Game3DChoiceChip(
+                                        selected = settings.animationSpeed == speed,
+                                        onClick = { onSelectSpeed(speed) },
+                                        label = speed.label,
+                                        selectedColor = palette.primaryActionColor,
+                                        selectedTextColor = palette.onPrimaryActionText,
+                                        unselectedColor = Color(0xFFF1F5F9),
+                                        unselectedTextColor = Color(0xFF1E293B),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+
+                            SettingToggleRow(
+                                title = "Auto-Play Single Legal Move",
+                                subtitle = "Automatically move when all legal options share the same square",
+                                checked = settings.autoPlaySingleMove,
+                                palette = palette,
+                                onCheckedChange = onToggleAutoPlay,
+                            )
+                        }
+                    }
+
+                    GamePanelCard(palette = palette, cornerRadius = 18.dp) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "Board Theme",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.hudPrimaryText,
+                            )
+                            BoardTheme.entries.forEach { theme ->
+                                BoardThemeOptionCard(
+                                    theme = theme,
+                                    selected = settings.boardTheme == theme,
+                                    onSelect = { onSelectTheme(theme) },
                                 )
                             }
-                        }
-
-                        SettingToggleRow(
-                            title = "Auto-Play Single Legal Move",
-                            subtitle = "Automatically move when all legal options share the same square",
-                            checked = settings.autoPlaySingleMove,
-                            onCheckedChange = onToggleAutoPlay,
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            text = "Board Theme",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        BoardTheme.entries.forEach { theme ->
-                            BoardThemeOptionCard(
-                                theme = theme,
-                                selected = settings.boardTheme == theme,
-                                onSelect = { onSelectTheme(theme) },
-                            )
                         }
                     }
                 }
@@ -206,6 +223,7 @@ private fun SettingToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    palette: BoardThemePalette,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -221,12 +239,13 @@ private fun SettingToggleRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.hudPrimaryText,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = palette.hudSecondaryText,
             )
         }
         Switch(
@@ -258,13 +277,13 @@ fun BoardThemeOptionCard(
             },
         shape = RoundedCornerShape(14.dp),
         color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+            palette.backdropColor.copy(alpha = 0.12f)
         } else {
-            MaterialTheme.colorScheme.surface
+            Color(0xFFF8FAFC)
         },
         border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+            width = if (selected) 2.2.dp else 1.dp,
+            color = if (selected) palette.backdropColor else Color(0xFFCBD5E1),
         ),
     ) {
         Row(
@@ -280,20 +299,27 @@ fun BoardThemeOptionCard(
                     text = theme.displayName,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = Color(0xFF1A1C1E),
                 )
                 Text(
                     text = theme.description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFF475569),
                 )
             }
             if (selected) {
-                Text(
-                    text = "Active",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = palette.backdropColor,
+                ) {
+                    Text(
+                        text = "Active",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.onBackdropTextPrimary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
     }
@@ -309,7 +335,7 @@ fun BoardThemeSwatchPreview(
         val h = size.height
         val corner = CornerRadius(w * 0.18f, h * 0.18f)
 
-        // Backdrop
+        // Full-bleed themed backdrop
         drawRoundRect(
             color = palette.backdropColor,
             topLeft = Offset.Zero,
@@ -317,47 +343,65 @@ fun BoardThemeSwatchPreview(
             cornerRadius = corner,
         )
 
+        // Mini raised 2.5D board slab inside backdrop
+        val pad = w * 0.10f
+        val slabW = w - pad * 2f
+        val slabH = h - pad * 2f
+        val slabCorner = CornerRadius(w * 0.12f, h * 0.12f)
+        drawRoundRect(
+            color = palette.boardSlabLipColor,
+            topLeft = Offset(pad, pad + h * 0.05f),
+            size = Size(slabW, slabH),
+            cornerRadius = slabCorner,
+        )
+        drawRoundRect(
+            color = palette.boardFrameColor,
+            topLeft = Offset(pad, pad),
+            size = Size(slabW, slabH),
+            cornerRadius = slabCorner,
+        )
+
         // Yard block top-left
         drawRoundRect(
             color = LudoColor.GREEN.fillColor,
-            topLeft = Offset(w * 0.10f, h * 0.10f),
-            size = Size(w * 0.34f, h * 0.34f),
-            cornerRadius = CornerRadius(w * 0.08f, h * 0.08f),
+            topLeft = Offset(w * 0.15f, h * 0.15f),
+            size = Size(w * 0.28f, h * 0.28f),
+            cornerRadius = CornerRadius(w * 0.06f, h * 0.06f),
         )
         // Yard block bottom-right
         drawRoundRect(
             color = LudoColor.BLUE.fillColor,
-            topLeft = Offset(w * 0.56f, h * 0.56f),
-            size = Size(w * 0.34f, h * 0.34f),
-            cornerRadius = CornerRadius(w * 0.08f, h * 0.08f),
+            topLeft = Offset(w * 0.57f, h * 0.57f),
+            size = Size(w * 0.28f, h * 0.28f),
+            cornerRadius = CornerRadius(w * 0.06f, h * 0.06f),
         )
 
         // Optional wood bridge accent for Royal Courtyard
         palette.bridgeWoodColor?.let { bridgeColor ->
             drawRect(
                 color = bridgeColor,
-                topLeft = Offset(w * 0.42f, h * 0.22f),
-                size = Size(w * 0.16f, h * 0.12f),
+                topLeft = Offset(w * 0.43f, h * 0.24f),
+                size = Size(w * 0.14f, h * 0.10f),
             )
         }
 
         // Checkered track tiles
         drawRoundRect(
             color = palette.trackTilePrimary,
-            topLeft = Offset(w * 0.54f, h * 0.14f),
-            size = Size(w * 0.28f, h * 0.28f),
-            cornerRadius = CornerRadius(w * 0.06f, h * 0.06f),
+            topLeft = Offset(w * 0.56f, h * 0.16f),
+            size = Size(w * 0.26f, h * 0.26f),
+            cornerRadius = CornerRadius(w * 0.05f, h * 0.05f),
         )
         drawRoundRect(
             color = palette.trackTileAlternate,
-            topLeft = Offset(w * 0.16f, h * 0.54f),
-            size = Size(w * 0.28f, h * 0.28f),
-            cornerRadius = CornerRadius(w * 0.06f, h * 0.06f),
+            topLeft = Offset(w * 0.18f, h * 0.56f),
+            size = Size(w * 0.26f, h * 0.26f),
+            cornerRadius = CornerRadius(w * 0.05f, h * 0.05f),
         )
 
-        // Mini pawn circles
-        val pawnRadius = w * 0.10f
-        val pawnCenter = Offset(w * 0.68f, h * 0.28f)
+        // Mini standing pawn badge
+        val pawnRadius = w * 0.09f
+        val pawnCenter = Offset(w * 0.69f, h * 0.28f)
         drawCircle(color = LudoColor.RED.fillColor, radius = pawnRadius, center = pawnCenter)
         drawCircle(
             color = palette.pawnOutlineColor,

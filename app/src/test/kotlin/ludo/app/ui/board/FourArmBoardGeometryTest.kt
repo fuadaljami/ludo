@@ -113,6 +113,9 @@ class FourArmBoardGeometryTest {
                 assertTrue("Slot socket left edge out of inner box", center.x - socketRadius >= innerLeft)
                 assertTrue("Slot socket right edge out of inner box", center.x + socketRadius <= innerRight)
                 assertTrue("Slot socket top edge overlaps HUD box", center.y - socketRadius > hudRect.bottom)
+                // Standing pawn head top = center.y - (0.44 + 0.68) * tokenRadiusPx
+                val standingHeadTop = center.y - 1.12f * geometry.tokenRadiusPx
+                assertTrue("Standing pawn head top must stay below HUD box", standingHeadTop > hudRect.bottom)
                 assertTrue("Slot socket bottom edge out of inner box", center.y + socketRadius <= innerBottom)
                 assertTrue("HUD box must sit inside inner yard", hudRect.top >= innerTop && hudRect.left >= innerLeft)
                 assertEquals(center, geometry.tokenCenter(arm, slot, steps = 0))

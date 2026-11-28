@@ -1,5 +1,6 @@
 package ludo.app.ui.board
 
+import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,5 +50,41 @@ class BoardTokenLayoutTest {
         assertEquals((from.x + to.x) / 2f, hopping.centerPx.x, 0.01f)
         // Lifted upward (smaller y) due to hop arc
         assertTrue(hopping.centerPx.y < (from.y + to.y) / 2f)
+    }
+
+    @Test
+    fun fourStackedTokens_keepNonOverlappingHeads_andDrawOrderSortsByYWithHopOnTop() {
+        val steps = listOf(1, 1, 1, 1, 2, 0, 0, 0)
+        val rendered = computeRenderedTokens(
+            geometry = geometry,
+            seatArms = listOf(0, 2),
+            displayedTokenSteps = steps,
+            legalTokens = setOf(0, 4),
+        )
+        val stacked = rendered.filter { it.token in 0..3 }
+        assertEquals(4, stacked.size)
+        val headDiameter = stacked[0].radiusPx * 0.68f * 2f
+        for (i in stacked.indices) {
+            for (j in i + 1 until stacked.size) {
+                val dist = hypot(
+                    stacked[i].centerPx.x - stacked[j].centerPx.x,
+                    stacked[i].centerPx.y - stacked[j].centerPx.y,
+                )
+                assertTrue(
+                    "Stacked pawn heads $i and $j too close: $dist < $headDiameter",
+                    dist >= headDiameter,
+                )
+            }
+        }
+
+        // Token 4 is at steps=2 (row 12, smaller y) and token 0..3 are at steps=1 (row 13, larger y).
+        // When token 4 is NOT hopping, row 12 draws before row 13; when token 4 IS hopping, it draws last.
+        val staticOrder = sortTokensForDrawing(rendered, activeHopToken = null).map { it.token }
+        val row12Idx = staticOrder.indexOf(4)
+        val row13MinIdx = (0..3).minOf { staticOrder.indexOf(it) }
+        assertTrue("Upper row must draw before lower row", row12Idx < row13MinIdx)
+
+        val hopOrder = sortTokensForDrawing(rendered, activeHopToken = 4).map { it.token }
+        assertEquals("Active hopping token must draw last on top", 4, hopOrder.last())
     }
 }

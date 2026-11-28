@@ -133,15 +133,21 @@ fun computeRenderedTokens(
         val count = tokensInSquare.size
         val radiusScale = when {
             count <= 1 -> 1f
-            count == 2 -> 0.78f
-            else -> 0.66f
+            count == 2 -> 0.76f
+            count == 3 -> 0.66f
+            else -> 0.62f
         }
         val spreadRadiusPx = when {
             count <= 1 -> 0f
-            count == 2 -> geometry.cellSizePx * 0.22f
-            else -> geometry.cellSizePx * 0.25f
+            count == 2 -> geometry.cellSizePx * 0.23f
+            count == 3 -> geometry.cellSizePx * 0.25f
+            else -> geometry.cellSizePx * 0.27f
         }
-        val startAngle = if (count == 2) -PI.toFloat() / 6f else -PI.toFloat() / 2f
+        val startAngle = when {
+            count == 2 -> -PI.toFloat() / 5f
+            count >= 4 -> -3f * PI.toFloat() / 4f
+            else -> -PI.toFloat() / 2f
+        }
 
         for (index in tokensInSquare.indices) {
             val token = tokensInSquare[index]
@@ -173,6 +179,23 @@ fun computeRenderedTokens(
     result.sortBy { it.token }
     return result
 }
+
+/**
+ * Sorts rendered pawns in painter's order for 2.5D standing pawns:
+ * upper rows (`smaller y`) draw first so lower rows (`larger y`) overlap cleanly in front,
+ * with any actively hopping pawn always drawn last on top.
+ */
+fun sortTokensForDrawing(
+    tokens: List<RenderedToken>,
+    activeHopToken: Int? = null,
+): List<RenderedToken> =
+    tokens.sortedWith(
+        compareBy<RenderedToken> { it.token == activeHopToken }
+            .thenBy { it.centerPx.y }
+            .thenBy { it.centerPx.x }
+            .thenBy { it.isLegal }
+            .thenBy { it.token },
+    )
 
 /**
  * Extracts tap candidates for currently legal tokens using their rendered centers.
