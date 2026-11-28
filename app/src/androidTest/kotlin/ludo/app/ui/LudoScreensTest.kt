@@ -1,28 +1,20 @@
 package ludo.app.ui
 
-import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import ludo.app.MainNavigation
-import ludo.app.ui.theme.LudoTheme
+import ludo.app.MainActivity
 import org.junit.Rule
 import org.junit.Test
 
 class LudoScreensTest {
 
     @get:Rule
-    val composeTestRule = createAndroidComposeRule<ComponentActivity>()
+    val composeTestRule = createAndroidComposeRule<MainActivity>()
 
     @Test
     fun homeToSetupToGame_flowRendersCleanly() {
-        composeTestRule.setContent {
-            LudoTheme {
-                MainNavigation()
-            }
-        }
-
         // Home screen
         composeTestRule.onNodeWithText("Pass and Play").assertIsDisplayed()
         composeTestRule.onNodeWithText("Play vs Bots").assertIsDisplayed()

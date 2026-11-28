@@ -107,7 +107,7 @@ fun GameScreen(
             val isLandscape = maxWidth > maxHeight
 
             if (isLandscape) {
-                val sidePanelReserve = 272.dp
+                val sidePanelReserve = (maxWidth * 0.42f).coerceIn(260.dp, 380.dp)
                 val boardMaxSide = minOf(maxHeight, (maxWidth - sidePanelReserve - 16.dp).coerceAtLeast(220.dp))
                 val boardSizePx = with(density) { boardMaxSide.toPx() }.coerceAtLeast(120f)
 
@@ -133,19 +133,19 @@ fun GameScreen(
 
                     Column(
                         modifier = Modifier
-                            .widthIn(min = 240.dp, max = 300.dp)
+                            .widthIn(min = 260.dp, max = 380.dp)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         TopActionRow(
                             onPause = { viewModel.setPaused(true) },
                             turnCount = uiState.totalTurns,
                         )
-                        PlayerHudStrip(uiState = uiState, vertical = true)
+                        PlayerHudStrip(uiState = uiState, twoColumnGrid = true)
                         StatusBannerCard(uiState = uiState)
-                        Spacer(modifier = Modifier.weight(1f))
+                        Spacer(modifier = Modifier.weight(1f, fill = false))
                         ActiveDicePanel(
                             uiState = uiState,
                             onRoll = viewModel::rollDice,
@@ -170,7 +170,7 @@ fun GameScreen(
                             onPause = { viewModel.setPaused(true) },
                             turnCount = uiState.totalTurns,
                         )
-                        PlayerHudStrip(uiState = uiState, vertical = false)
+                        PlayerHudStrip(uiState = uiState, twoColumnGrid = false)
                         StatusBannerCard(uiState = uiState)
                     }
 
@@ -238,22 +238,32 @@ private fun TopActionRow(
 @Composable
 private fun PlayerHudStrip(
     uiState: GameUiState,
-    vertical: Boolean,
+    twoColumnGrid: Boolean,
 ) {
-    if (vertical) {
+    if (twoColumnGrid) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            uiState.players.forEach { player ->
-                val rankIndex = uiState.displayedFinishedSeats.indexOf(player.seat)
-                PlayerHudChip(
-                    player = player,
-                    finishedCount = uiState.snapshot.perSeatFinishedCounts[player.seat],
-                    isCurrentTurn = uiState.displayedCurrentSeat == player.seat,
-                    rank = if (rankIndex >= 0) rankIndex + 1 else null,
+            uiState.players.chunked(2).forEach { rowPlayers ->
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                )
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    rowPlayers.forEach { player ->
+                        val rankIndex = uiState.displayedFinishedSeats.indexOf(player.seat)
+                        PlayerHudChip(
+                            player = player,
+                            finishedCount = uiState.snapshot.perSeatFinishedCounts[player.seat],
+                            isCurrentTurn = uiState.displayedCurrentSeat == player.seat,
+                            rank = if (rankIndex >= 0) rankIndex + 1 else null,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (rowPlayers.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
             }
         }
     } else {

@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ludo.app.model.MatchResultsNav
@@ -65,6 +66,7 @@ fun ResultsScreen(
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = winner.color.tintColor,
+                        contentColor = Color(0xFF1B1B1F),
                         border = BorderStroke(2.dp, winner.color.fillColor),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -78,11 +80,12 @@ fun ResultsScreen(
                                 text = "${winner.name} Wins!",
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
+                                color = Color(0xFF1B1B1F),
                             )
                             Text(
                                 text = "${summary.totalTurns} turns • ${summary.totalCaptures} captures",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = Color(0xFF474A52),
                             )
                         }
                     }

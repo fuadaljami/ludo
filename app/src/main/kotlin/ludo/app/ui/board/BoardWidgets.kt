@@ -225,10 +225,15 @@ fun PlayerHudChip(
     rank: Int?,
     modifier: Modifier = Modifier,
 ) {
+    val containerColor = if (isCurrentTurn) player.color.tintColor else MaterialTheme.colorScheme.surfaceContainerLow
+    val titleColor = if (isCurrentTurn) Color(0xFF1B1B1F) else MaterialTheme.colorScheme.onSurface
+    val subtitleColor = if (isCurrentTurn) Color(0xFF474A52) else MaterialTheme.colorScheme.onSurfaceVariant
+
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        color = if (isCurrentTurn) player.color.tintColor else MaterialTheme.colorScheme.surfaceContainerLow,
+        color = containerColor,
+        contentColor = titleColor,
         border = BorderStroke(
             width = if (isCurrentTurn) 2.dp else 1.dp,
             color = if (isCurrentTurn) player.color.fillColor else MaterialTheme.colorScheme.outlineVariant,
@@ -245,13 +250,14 @@ fun PlayerHudChip(
                     text = player.name,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (isCurrentTurn) FontWeight.Bold else FontWeight.Medium,
+                    color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = if (rank != null) "Rank #$rank" else "$finishedCount/4 home",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = subtitleColor,
                 )
             }
         }
