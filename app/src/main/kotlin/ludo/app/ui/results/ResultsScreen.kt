@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ludo.app.model.MatchResultsNav
 import ludo.app.ui.board.TokenMarkerSwatch
+import ludo.app.ui.board.VectorPawnEmblem
 
 @Composable
 fun ResultsScreen(
@@ -75,7 +76,7 @@ fun ResultsScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            TokenMarkerSwatch(color = winner.color, sizeDp = 44)
+                            VectorPawnEmblem(color = winner.color, sizeDp = 54)
                             Text(
                                 text = "${winner.name} Wins!",
                                 style = MaterialTheme.typography.headlineMedium,

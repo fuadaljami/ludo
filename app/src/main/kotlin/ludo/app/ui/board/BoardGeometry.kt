@@ -1,12 +1,13 @@
 package ludo.app.ui.board
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import ludo.engine.BoardSpec
 
 /**
  * Geometry abstraction mapping logical Ludo board positions onto 2D canvas coordinates.
  *
- * Designed so the 4-arm board (M3) and 5-arm board (M6) share a single Canvas renderer
+ * Designed so the 4-arm board (M3/M5) and 5-arm board (M6) share a single Canvas renderer
  * and tap-resolution pipeline.
  */
 interface BoardGeometry {
@@ -33,8 +34,15 @@ interface BoardGeometry {
     /** Clockwise 4-vertex outer quad of the yard for [arm]. */
     fun yardQuad(arm: Int): List<Offset>
 
-    /** Clockwise 4-vertex inner white/card box quad of the yard for [arm]. */
+    /** Clockwise 4-vertex inner card box quad of the yard for [arm]. */
     fun yardInnerQuad(arm: Int): List<Offset>
+
+    /**
+     * Optional rectangle inside [arm]'s yard reserved for the in-yard player HUD and pipped die.
+     * Returns `null` when the geometry does not use an in-yard HUD (e.g. M6 5-arm board),
+     * triggering the compact external dice tray fallback.
+     */
+    fun yardHudBounds(arm: Int): Rect? = null
 
     /** Center of the finish triangle for [arm]. */
     fun finishCenter(arm: Int): Offset

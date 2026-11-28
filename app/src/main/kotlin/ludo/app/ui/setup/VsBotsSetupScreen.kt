@@ -45,6 +45,7 @@ import ludo.app.model.LudoColor
 import ludo.app.model.PlayerController
 import ludo.app.model.PlayerSetupConfig
 import ludo.app.ui.board.TokenMarkerSwatch
+import ludo.app.ui.board.VectorPawnEmblem
 
 private val DifficultyListSaver = listSaver<List<BotDifficulty>, String>(
     save = { list -> list.map { it.name } },
@@ -136,7 +137,7 @@ fun VsBotsSetupScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            TokenMarkerSwatch(color = humanColor, sizeDp = 24)
+                            VectorPawnEmblem(color = humanColor, sizeDp = 30)
                             Text(
                                 text = "You (Human)",
                                 style = MaterialTheme.typography.titleSmall,
@@ -146,7 +147,8 @@ fun VsBotsSetupScreen(
                             Text(
                                 text = humanColor.displayName,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = humanColor.fillColor,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
 
@@ -201,7 +203,7 @@ fun VsBotsSetupScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                TokenMarkerSwatch(color = botColor, sizeDp = 24)
+                                VectorPawnEmblem(color = botColor, sizeDp = 30)
                                 Text(
                                     text = "Bot ${botIndex + 1}",
                                     style = MaterialTheme.typography.titleSmall,
@@ -211,7 +213,8 @@ fun VsBotsSetupScreen(
                                 Text(
                                     text = botColor.displayName,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = botColor.fillColor,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
 

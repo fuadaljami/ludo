@@ -16,10 +16,14 @@ data object PassAndPlaySetup : NavKey
 data object VsBotsSetup : NavKey
 
 @Serializable
+data object Settings : NavKey
+
+@Serializable
 data class Game(
     val players: List<PlayerSetupConfig>,
     val mode: MatchMode = MatchMode.PASS_AND_PLAY,
     val matchNonce: Long,
+    val isResume: Boolean = false,
 ) : NavKey
 
 @Serializable

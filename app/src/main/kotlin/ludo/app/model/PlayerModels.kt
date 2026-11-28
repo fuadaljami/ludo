@@ -119,7 +119,26 @@ data class MatchResultsNav(
     val mode: MatchMode = MatchMode.PASS_AND_PLAY,
 )
 
+@Serializable
 enum class AnimationSpeed(val label: String) {
     NORMAL("Normal"),
     FAST("Fast"),
 }
+
+@Serializable
+enum class BoardTheme(
+    val displayName: String,
+    val description: String,
+) {
+    ROYAL_COURTYARD("Royal Courtyard", "Turquoise courtyard, sandy tiles & timber bridges"),
+    CLASSIC_ROUNDED("Classic Rounded", "Warm tabletop with rounded cream tiles"),
+    CLEAN_DARK("Clean Dark", "Matte charcoal-slate low-glare board"),
+}
+
+data class AppSettings(
+    val soundEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
+    val animationSpeed: AnimationSpeed = AnimationSpeed.NORMAL,
+    val autoPlaySingleMove: Boolean = true,
+    val boardTheme: BoardTheme = BoardTheme.ROYAL_COURTYARD,
+)

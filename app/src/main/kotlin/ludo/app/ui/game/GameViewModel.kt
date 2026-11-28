@@ -29,10 +29,19 @@ import ludo.ai.BotRng
 import ludo.ai.HardBot
 import ludo.ai.SoftmaxBot
 import ludo.ai.createBot
-import ludo.app.data.GameSaveRecord
+import ludo.app.audio.HapticFeedbackPlayer
+import ludo.app.audio.NoOpHapticFeedbackPlayer
+import ludo.app.audio.NoOpSoundPlayer
+import ludo.app.audio.SoundEffect
+import ludo.app.audio.SoundPlayer
+import ludo.app.data.AppSaveState
 import ludo.app.data.GameSaveRepository
-import ludo.app.data.InMemoryGameSaveRepository
+import ludo.app.data.InMemorySettingsRepository
+import ludo.app.data.SaveLoadResult
+import ludo.app.data.SettingsRepository
 import ludo.app.model.AnimationSpeed
+import ludo.app.model.AppSettings
+import ludo.app.model.BoardTheme
 import ludo.app.model.MatchMode
 import ludo.app.model.MatchResultsNav
 import ludo.app.model.PlayerController
@@ -111,6 +120,27 @@ data class AnimationTimings(
             botRollDelayMs = 80L,
             botMoveDelayMs = 420L,
         )
+
+        /**
+         * Reduce-motion timings (`ANIMATOR_DURATION_SCALE == 0`): disables dice tumble and
+         * hop arc bounce, shortens step hops, and keeps bot pacing >= 400 ms for readability.
+         */
+        val ReduceMotion = AnimationTimings(
+            diceRollMs = 0L,
+            diceSettleMs = 35L,
+            yardExitMs = 45L,
+            stepHopMs = 30L,
+            hopFrames = 1,
+            captureMs = 70L,
+            finishCueMs = 50L,
+            bonusCueMs = 50L,
+            noMoveCueMs = 50L,
+            forfeitCueMs = 100L,
+            victoryCueMs = 100L,
+            autoPlayDelayMs = 60L,
+            botRollDelayMs = 100L,
+            botMoveDelayMs = 400L,
+        )
     }
 }
 
@@ -129,8 +159,11 @@ data class GameUiState(
     val captureEffect: CaptureEffectUi? = null,
     val statusBanner: String = "",
     val disambiguation: TapResolution.Disambiguate? = null,
+    val soundEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
     val animationSpeed: AnimationSpeed = AnimationSpeed.NORMAL,
     val autoPlaySingleMove: Boolean = true,
+    val boardTheme: BoardTheme = BoardTheme.ROYAL_COURTYARD,
     val reduceMotion: Boolean = false,
     val isPaused: Boolean = false,
     val showResults: Boolean = false,
@@ -167,10 +200,12 @@ private data class PlaybackBatch(
     val captureDelta: Int = events.count { it is GameEvent.TokenCaptured },
 )
 
-private data class EngineStepResult(
-    val events: List<GameEvent>,
-    val snapshot: GameSnapshot,
-)
+private object NoOpGameSaveRepository : GameSaveRepository {
+    override val hasValidSave = kotlinx.coroutines.flow.flowOf(false)
+    override suspend fun save(state: AppSaveState) = Unit
+    override suspend fun load(): SaveLoadResult = SaveLoadResult.Empty
+    override suspend fun clear() = Unit
+}
 
 /**
  * Owns [LudoEngine] for a local Pass-and-Play or Play-vs-Bots match, runs all engine calls and bot
@@ -182,18 +217,24 @@ class GameViewModel(
     private val playerConfigs: List<PlayerSetupConfig>,
     private val mode: MatchMode = MatchMode.PASS_AND_PLAY,
     private val rules: RulesConfig = RulesConfig(),
+    private val matchId: Long = 0L,
     private val seedFactory: () -> Long = { SecureRandom().nextLong() },
     private val engineDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val normalTimings: AnimationTimings = AnimationTimings.Normal,
     private val fastTimings: AnimationTimings = AnimationTimings.Fast,
-    private val saveRepository: GameSaveRepository = InMemoryGameSaveRepository(),
+    private val reduceMotionTimings: AnimationTimings = AnimationTimings.ReduceMotion,
+    private val saveRepository: GameSaveRepository = NoOpGameSaveRepository,
+    private val settingsRepository: SettingsRepository = InMemorySettingsRepository(),
+    private val soundPlayer: SoundPlayer = NoOpSoundPlayer,
+    private val hapticPlayer: HapticFeedbackPlayer = NoOpHapticFeedbackPlayer,
     private val aiWeights: AiWeights = AiWeights.DEFAULT,
-    initialSave: GameSaveRecord? = null,
+    initialSave: AppSaveState? = null,
+    initialSettings: AppSettings = AppSettings(),
     initialReduceMotion: Boolean = false,
 ) : ViewModel() {
 
     private val boardSpec = BoardSpec(4)
-    private val seatArms = initialSave?.engineSave?.seatArms?.toList()
+    private val seatArms = initialSave?.engineSave?.seatArms
         ?: defaultSeatArms(boardSpec.arms, playerConfigs.size)
     private val players: List<PlayerUiInfo> = playerConfigs.mapIndexed { seat, config ->
         PlayerUiInfo(
@@ -207,7 +248,7 @@ class GameViewModel(
 
     private val engineMutex = Mutex()
     private var engine: LudoEngine = if (initialSave != null) {
-        LudoEngine.restore(initialSave.engineSave)
+        LudoEngine.restore(initialSave.toEngineSaveState())
     } else {
         createEngine()
     }
@@ -260,6 +301,7 @@ class GameViewModel(
     private val _uiState = MutableStateFlow(
         initialUiState(
             snapshot = latestSnapshot,
+            settings = initialSettings,
             reduceMotion = initialReduceMotion,
             totalTurns = engineTotalTurns,
             totalCaptures = engineTotalCaptures,
@@ -269,8 +311,33 @@ class GameViewModel(
 
     init {
         startEventQueuePlayer()
+        observeSettings()
         viewModelScope.launch {
             scheduleNextAutomation()
+        }
+    }
+
+    private fun observeSettings() {
+        viewModelScope.launch {
+            settingsRepository.settings.collect { settings ->
+                val wasAutoPlay = _uiState.value.autoPlaySingleMove
+                _uiState.update {
+                    it.copy(
+                        soundEnabled = settings.soundEnabled,
+                        hapticsEnabled = settings.hapticsEnabled,
+                        animationSpeed = settings.animationSpeed,
+                        autoPlaySingleMove = settings.autoPlaySingleMove,
+                        boardTheme = settings.boardTheme,
+                    )
+                }
+                if (settings.autoPlaySingleMove && !wasAutoPlay) {
+                    scheduleNextAutomation()
+                } else if (!settings.autoPlaySingleMove && wasAutoPlay) {
+                    autoPlayJob?.cancel()
+                    autoPlayJob = null
+                    _uiState.update { it.copy(isAutoPlaying = false) }
+                }
+            }
         }
     }
 
@@ -284,6 +351,7 @@ class GameViewModel(
 
     private fun initialUiState(
         snapshot: GameSnapshot,
+        settings: AppSettings,
         reduceMotion: Boolean,
         totalTurns: Int = 1,
         totalCaptures: Int = 0,
@@ -296,6 +364,11 @@ class GameViewModel(
             displayedFinishedSeats = snapshot.finishedSeats,
             diceValue = snapshot.pendingRoll,
             statusBanner = settledBanner(snapshot),
+            soundEnabled = settings.soundEnabled,
+            hapticsEnabled = settings.hapticsEnabled,
+            animationSpeed = settings.animationSpeed,
+            autoPlaySingleMove = settings.autoPlaySingleMove,
+            boardTheme = settings.boardTheme,
             reduceMotion = reduceMotion,
             totalTurns = totalTurns,
             totalCaptures = totalCaptures,
@@ -308,8 +381,7 @@ class GameViewModel(
                 latestSnapshot = batch.targetSnapshot
                 pendingTurnDelta = batch.turnDelta
                 pendingCaptureDelta = batch.captureDelta
-                val state = _uiState.value
-                if (!isInForeground || state.reduceMotion) {
+                if (!isInForeground) {
                     applySnapshotImmediately(batch.targetSnapshot, extractLastDice(batch.events))
                 } else {
                     val job = launch {
@@ -331,6 +403,8 @@ class GameViewModel(
     fun rollDice() {
         val current = _uiState.value
         if (!current.canRoll || engineActionInFlight) return
+        val capturedVersion = stateVersion
+        val capturedGeneration = currentMatchGeneration
         engineActionInFlight = true
         autoPlayJob?.cancel()
         autoPlayJob = null
@@ -338,10 +412,13 @@ class GameViewModel(
         _uiState.update { it.copy(disambiguation = null, isPlayingEvents = true) }
 
         viewModelScope.launch {
+            var committed = false
             try {
                 withContext(engineDispatcher) {
                     engineMutex.withLock {
                         if (isPausedFlag ||
+                            stateVersion != capturedVersion ||
+                            currentMatchGeneration != capturedGeneration ||
                             engine.phase != GamePhase.AwaitingRoll ||
                             !isHumanSeat(engine.currentSeat)
                         ) {
@@ -349,12 +426,16 @@ class GameViewModel(
                         }
                         withContext(NonCancellable) {
                             val events = engine.roll()
-                            commitMutationLocked(events)
+                            commitMutationLocked(events, capturedGeneration)
+                            committed = true
                         }
                     }
                 }
             } finally {
                 engineActionInFlight = false
+                if (!committed) {
+                    _uiState.update { it.copy(isPlayingEvents = false) }
+                }
             }
         }
     }
@@ -375,6 +456,7 @@ class GameViewModel(
             displayedTokenSteps = current.displayedTokenSteps,
             legalTokens = legalSet,
             activeHop = current.activeHop,
+            reduceMotion = current.reduceMotion,
         )
         val candidates = renderedTokens.toTapCandidates()
 
@@ -405,16 +487,21 @@ class GameViewModel(
         }
         if (current.snapshot.phase != GamePhase.AwaitingMove) return
 
+        val capturedVersion = stateVersion
+        val capturedGeneration = currentMatchGeneration
         engineActionInFlight = true
         autoPlayJob?.cancel()
         autoPlayJob = null
         _uiState.update { it.copy(disambiguation = null, isAutoPlaying = false, isPlayingEvents = true) }
 
         viewModelScope.launch {
+            var committed = false
             try {
                 withContext(engineDispatcher) {
                     engineMutex.withLock {
                         if (isPausedFlag ||
+                            stateVersion != capturedVersion ||
+                            currentMatchGeneration != capturedGeneration ||
                             engine.phase != GamePhase.AwaitingMove ||
                             !isHumanSeat(engine.currentSeat)
                         ) {
@@ -422,12 +509,16 @@ class GameViewModel(
                         }
                         withContext(NonCancellable) {
                             val events = engine.play(move)
-                            commitMutationLocked(events)
+                            commitMutationLocked(events, capturedGeneration)
+                            committed = true
                         }
                     }
                 }
             } finally {
                 engineActionInFlight = false
+                if (!committed) {
+                    _uiState.update { it.copy(isPlayingEvents = false) }
+                }
             }
         }
     }
@@ -456,16 +547,29 @@ class GameViewModel(
 
     fun setAnimationSpeed(speed: AnimationSpeed) {
         _uiState.update { it.copy(animationSpeed = speed) }
+        viewModelScope.launch {
+            settingsRepository.setAnimationSpeed(speed)
+        }
     }
 
     fun setAutoPlaySingleMove(enabled: Boolean) {
         _uiState.update { it.copy(autoPlaySingleMove = enabled) }
+        viewModelScope.launch {
+            settingsRepository.setAutoPlaySingleMove(enabled)
+        }
         if (enabled) {
             scheduleNextAutomation()
         } else {
             autoPlayJob?.cancel()
             autoPlayJob = null
             _uiState.update { it.copy(isAutoPlaying = false) }
+        }
+    }
+
+    fun setBoardTheme(theme: BoardTheme) {
+        _uiState.update { it.copy(boardTheme = theme) }
+        viewModelScope.launch {
+            settingsRepository.setBoardTheme(theme)
         }
     }
 
@@ -509,9 +613,16 @@ class GameViewModel(
             pendingTurnDelta = 0
             pendingCaptureDelta = 0
             val prev = _uiState.value
-            _uiState.value = initialUiState(freshSnapshot, prev.reduceMotion).copy(
-                animationSpeed = prev.animationSpeed,
-                autoPlaySingleMove = prev.autoPlaySingleMove,
+            _uiState.value = initialUiState(
+                snapshot = freshSnapshot,
+                settings = AppSettings(
+                    soundEnabled = prev.soundEnabled,
+                    hapticsEnabled = prev.hapticsEnabled,
+                    animationSpeed = prev.animationSpeed,
+                    autoPlaySingleMove = prev.autoPlaySingleMove,
+                    boardTheme = prev.boardTheme,
+                ),
+                reduceMotion = prev.reduceMotion,
             )
             scheduleNextAutomation()
         }
@@ -568,16 +679,23 @@ class GameViewModel(
     override fun onCleared() {
         autoPlayJob?.cancel()
         botTurnJob?.cancel()
+        soundPlayer.release()
         super.onCleared()
     }
 
     /**
      * Must be called inside `engineMutex.withLock` and `withContext(NonCancellable)`.
-     * Updates counters, persists via [saveRepository] (clearing on [GamePhase.GameOver]),
-     * and emits the [PlaybackBatch] to [playbackChannel].
+     * Updates counters, awaits durable persistence via [saveRepository] (clearing on
+     * [GamePhase.GameOver]), and emits the [PlaybackBatch] to [playbackChannel].
      */
-    private suspend fun commitMutationLocked(events: List<GameEvent>): GameSnapshot {
+    private suspend fun commitMutationLocked(
+        events: List<GameEvent>,
+        expectedGeneration: Long,
+    ): GameSnapshot {
         val snap = engine.snapshot()
+        if (expectedGeneration != currentMatchGeneration) {
+            return snap
+        }
         stateVersion++
         engineTotalTurns += events.count { it is GameEvent.TurnPassed }
         engineTotalCaptures += events.count { it is GameEvent.TokenCaptured }
@@ -586,8 +704,8 @@ class GameViewModel(
             saveRepository.clear()
         } else {
             saveRepository.save(
-                GameSaveRecord(
-                    schemaVersion = 1,
+                AppSaveState.fromEngine(
+                    matchId = matchId,
                     engineSave = engine.save(),
                     mode = mode,
                     players = playerConfigs,
@@ -602,7 +720,7 @@ class GameViewModel(
             PlaybackBatch(
                 events = events,
                 targetSnapshot = snap,
-                matchGeneration = currentMatchGeneration,
+                matchGeneration = expectedGeneration,
             ),
         )
         return snap
@@ -611,11 +729,32 @@ class GameViewModel(
     private fun isHumanSeat(seat: Int): Boolean =
         players.getOrNull(seat)?.controller is PlayerController.Human
 
-    private fun currentTimings(): AnimationTimings =
-        when (_uiState.value.animationSpeed) {
+    private fun currentTimings(): AnimationTimings {
+        val state = _uiState.value
+        if (state.reduceMotion) return reduceMotionTimings
+        return when (state.animationSpeed) {
             AnimationSpeed.NORMAL -> normalTimings
             AnimationSpeed.FAST -> fastTimings
         }
+    }
+
+    private fun playSoundIfEnabled(effect: SoundEffect) {
+        if (_uiState.value.soundEnabled) {
+            soundPlayer.play(effect)
+        }
+    }
+
+    private fun playDiceHapticIfEnabled() {
+        if (_uiState.value.hapticsEnabled) {
+            hapticPlayer.onDiceResult()
+        }
+    }
+
+    private fun playCaptureHapticIfEnabled() {
+        if (_uiState.value.hapticsEnabled) {
+            hapticPlayer.onCapture()
+        }
+    }
 
     private suspend fun playBatch(batch: PlaybackBatch) {
         val workingSteps = _uiState.value.displayedTokenSteps.toMutableList()
@@ -635,18 +774,21 @@ class GameViewModel(
                 val timings = currentTimings()
                 when (event) {
                     is GameEvent.DiceRolled -> {
-                        val spinSteps = 4
-                        val stepDelay = (timings.diceRollMs / spinSteps).coerceAtLeast(0L)
-                        for (frame in 0 until spinSteps) {
-                            val previewFace = ((event.value + frame) % 6) + 1
-                            _uiState.update {
-                                it.copy(
-                                    isRollingDice = true,
-                                    diceValue = previewFace,
-                                    statusBanner = "${players[event.seat].name} rolling...",
-                                )
+                        playSoundIfEnabled(SoundEffect.DICE_RATTLE)
+                        if (!_uiState.value.reduceMotion && timings.diceRollMs > 0L) {
+                            val spinSteps = 4
+                            val stepDelay = (timings.diceRollMs / spinSteps).coerceAtLeast(0L)
+                            for (frame in 0 until spinSteps) {
+                                val previewFace = ((event.value + frame) % 6) + 1
+                                _uiState.update {
+                                    it.copy(
+                                        isRollingDice = true,
+                                        diceValue = previewFace,
+                                        statusBanner = "${players[event.seat].name} rolling...",
+                                    )
+                                }
+                                if (stepDelay > 0L) delay(stepDelay)
                             }
-                            if (stepDelay > 0L) delay(stepDelay)
                         }
                         _uiState.update {
                             it.copy(
@@ -655,6 +797,7 @@ class GameViewModel(
                                 statusBanner = "${players[event.seat].name} rolled ${event.value}",
                             )
                         }
+                        playDiceHapticIfEnabled()
                         if (timings.diceSettleMs > 0L) delay(timings.diceSettleMs)
                     }
 
@@ -663,6 +806,7 @@ class GameViewModel(
                         _uiState.update {
                             it.copy(statusBanner = "${players[seat].name} deployed a token")
                         }
+                        playSoundIfEnabled(SoundEffect.TOKEN_HOP)
                         animateSingleStep(
                             token = event.token,
                             fromStep = 0,
@@ -681,6 +825,7 @@ class GameViewModel(
 
                     is GameEvent.TokenMoved -> {
                         for (step in event.fromSteps until event.toSteps) {
+                            playSoundIfEnabled(SoundEffect.TOKEN_HOP)
                             animateSingleStep(
                                 token = event.token,
                                 fromStep = step,
@@ -711,6 +856,8 @@ class GameViewModel(
                                 statusBanner = "${players[attackerSeat].name} captured ${players[victimSeat].name}!",
                             )
                         }
+                        playSoundIfEnabled(SoundEffect.CAPTURE)
+                        playCaptureHapticIfEnabled()
                         if (timings.captureMs > 0L) delay(timings.captureMs)
                         _uiState.update { it.copy(captureEffect = null) }
                     }
@@ -732,6 +879,7 @@ class GameViewModel(
                         _uiState.update {
                             it.copy(statusBanner = "${players[event.seat].name}: Bonus roll! ($reasonLabel)")
                         }
+                        playSoundIfEnabled(SoundEffect.BONUS_ROLL)
                         if (timings.bonusCueMs > 0L) delay(timings.bonusCueMs)
                     }
 
@@ -780,6 +928,7 @@ class GameViewModel(
                                 statusBanner = "${players[event.winnerSeat].name} wins!",
                             )
                         }
+                        playSoundIfEnabled(SoundEffect.VICTORY)
                         if (timings.victoryCueMs > 0L) delay(timings.victoryCueMs)
                     }
                 }
@@ -817,6 +966,7 @@ class GameViewModel(
             _uiState.update {
                 it.copy(activeHop = TokenHopAnimation(token, fromStep, toStep, 1f))
             }
+            if (durationMs > 0L) delay(durationMs)
             return
         }
         val frameDelay = (durationMs / frames).coerceAtLeast(1L)
@@ -923,7 +1073,7 @@ class GameViewModel(
         if (!snap.legalMoves.all { snap.tokenSteps[it.token] == sharedSteps }) return
 
         val chosenMove = snap.legalMoves.minBy { it.token }
-        val delayMs = if (current.reduceMotion) 0L else currentTimings().autoPlayDelayMs
+        val delayMs = currentTimings().autoPlayDelayMs
 
         autoPlayJob = viewModelScope.launch {
             _uiState.update { it.copy(isAutoPlaying = true) }
@@ -955,6 +1105,7 @@ class GameViewModel(
     ) {
         if (botTurnJob?.isActive == true) return
         val capturedVersion = stateVersion
+        val capturedGeneration = currentMatchGeneration
         val timings = currentTimings()
 
         botTurnJob = viewModelScope.launch {
@@ -962,7 +1113,7 @@ class GameViewModel(
             try {
                 when (snap.phase) {
                     GamePhase.AwaitingRoll -> {
-                        val rollDelayMs = if (_uiState.value.reduceMotion) 0L else timings.botRollDelayMs
+                        val rollDelayMs = timings.botRollDelayMs
                         if (rollDelayMs > 0L) delay(rollDelayMs)
                         ensureActive()
 
@@ -970,6 +1121,7 @@ class GameViewModel(
                         withContext(engineDispatcher) {
                             engineMutex.withLock {
                                 if (stateVersion != capturedVersion ||
+                                    currentMatchGeneration != capturedGeneration ||
                                     isPausedFlag ||
                                     !isInForeground ||
                                     engine.phase != GamePhase.AwaitingRoll ||
@@ -979,7 +1131,7 @@ class GameViewModel(
                                 }
                                 withContext(NonCancellable) {
                                     val events = engine.roll()
-                                    commitMutationLocked(events)
+                                    commitMutationLocked(events, capturedGeneration)
                                     emittedBatch = true
                                 }
                             }
@@ -993,6 +1145,7 @@ class GameViewModel(
                         val initialRngState = withContext(engineDispatcher) {
                             engineMutex.withLock {
                                 if (stateVersion != capturedVersion ||
+                                    currentMatchGeneration != capturedGeneration ||
                                     isPausedFlag ||
                                     !isInForeground ||
                                     engine.phase != GamePhase.AwaitingMove ||
@@ -1034,7 +1187,7 @@ class GameViewModel(
                         val elapsedMs = searchStartMark.elapsedNow().inWholeMilliseconds
                         ensureActive()
 
-                        val targetDelayMs = if (_uiState.value.reduceMotion) 0L else timings.botMoveDelayMs
+                        val targetDelayMs = timings.botMoveDelayMs
                         val remainingDelayMs = max(0L, targetDelayMs - elapsedMs)
                         if (remainingDelayMs > 0L) delay(remainingDelayMs)
                         ensureActive()
@@ -1043,6 +1196,7 @@ class GameViewModel(
                         withContext(engineDispatcher) {
                             engineMutex.withLock {
                                 if (stateVersion != capturedVersion ||
+                                    currentMatchGeneration != capturedGeneration ||
                                     isPausedFlag ||
                                     !isInForeground ||
                                     engine.phase != GamePhase.AwaitingMove ||
@@ -1053,7 +1207,7 @@ class GameViewModel(
                                 withContext(NonCancellable) {
                                     botRngStates[seat] = tempRng.state
                                     val events = engine.play(chosenMove)
-                                    commitMutationLocked(events)
+                                    commitMutationLocked(events, capturedGeneration)
                                     emittedBatch = true
                                 }
                             }

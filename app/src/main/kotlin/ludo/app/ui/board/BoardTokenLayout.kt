@@ -54,6 +54,7 @@ fun computeRenderedTokens(
     displayedTokenSteps: List<Int>,
     legalTokens: Set<Int> = emptySet(),
     activeHop: TokenHopAnimation? = null,
+    reduceMotion: Boolean = false,
 ): List<RenderedToken> {
     val board = geometry.board
     val seatCount = seatArms.size
@@ -74,8 +75,8 @@ fun computeRenderedTokens(
             val fromCenter = geometry.tokenCenter(arm, slot, activeHop.fromSteps)
             val toCenter = geometry.tokenCenter(arm, slot, activeHop.toSteps)
             val t = activeHop.progress.coerceIn(0f, 1f)
-            val arcLiftPx = sin(t * PI.toFloat()) * (geometry.cellSizePx * 0.34f)
-            val scale = 1f + 0.16f * sin(t * PI.toFloat())
+            val arcLiftPx = if (reduceMotion) 0f else sin(t * PI.toFloat()) * (geometry.cellSizePx * 0.34f)
+            val scale = if (reduceMotion) 1f else 1f + 0.16f * sin(t * PI.toFloat())
             val pos = Offset(
                 x = fromCenter.x + (toCenter.x - fromCenter.x) * t,
                 y = fromCenter.y + (toCenter.y - fromCenter.y) * t - arcLiftPx,

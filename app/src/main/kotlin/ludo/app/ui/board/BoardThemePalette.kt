@@ -1,0 +1,153 @@
+package ludo.app.ui.board
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
+import ludo.app.model.BoardTheme
+
+/**
+ * Immutable visual palette driving the 2D vector board, in-yard HUD, and theme swatch previews.
+ */
+@Immutable
+data class BoardThemePalette(
+    val theme: BoardTheme,
+    val backdropColor: Color,
+    val backdropAccentColor: Color,
+    val boardFrameColor: Color,
+    val boardFrameBorderColor: Color,
+    val bridgeWoodColor: Color?,
+    val bridgePlankLineColor: Color?,
+    val trackTilePrimary: Color,
+    val trackTileAlternate: Color,
+    val trackTileBorder: Color,
+    val trackTileLipColor: Color?,
+    val starTileBackground: Color,
+    val starIconColor: Color,
+    val yardCardBackground: Color,
+    val yardCardActiveBackground: Color,
+    val yardSocketFill: Color,
+    val yardLabelPrimary: Color,
+    val yardLabelSecondary: Color,
+    val centerFinishStroke: Color,
+    val pawnOutlineColor: Color,
+    val pawnRimColor: Color,
+    val pawnShadowColor: Color,
+    val legalHighlightRing: Color,
+    val legalHighlightGlow: Color,
+    val dieFaceBackground: Color,
+    val dieBorderColor: Color,
+    val diePipColor: Color,
+    val hudSurfaceColor: Color,
+    val hudSurfaceBorderColor: Color,
+    val hudPrimaryText: Color,
+    val hudSecondaryText: Color,
+) {
+    companion object {
+        val RoyalCourtyard = BoardThemePalette(
+            theme = BoardTheme.ROYAL_COURTYARD,
+            backdropColor = Color(0xFF1498A6),
+            backdropAccentColor = Color(0xFF1CB2C2),
+            boardFrameColor = Color(0xFF0E6E7A),
+            boardFrameBorderColor = Color(0xFF094C54),
+            bridgeWoodColor = Color(0xFF9C6635),
+            bridgePlankLineColor = Color(0xFF633E1B),
+            trackTilePrimary = Color(0xFFF6E7C8),
+            trackTileAlternate = Color(0xFFEAD2A6),
+            trackTileBorder = Color(0xFF8B6F47),
+            trackTileLipColor = Color(0xFFCBB082),
+            starTileBackground = Color(0xFFE5CFA4),
+            starIconColor = Color(0xFF5C4321),
+            yardCardBackground = Color(0xFFFFFBF2),
+            yardCardActiveBackground = Color(0xFFFFFFFF),
+            yardSocketFill = Color(0xFFF3E9D6),
+            yardLabelPrimary = Color(0xFF1A1C1E),
+            yardLabelSecondary = Color(0xFF43484E),
+            centerFinishStroke = Color(0xFFFFFFFF),
+            pawnOutlineColor = Color(0xFF14181F),
+            pawnRimColor = Color(0xFFFFFFFF),
+            pawnShadowColor = Color(0x47000000),
+            legalHighlightRing = Color(0xFF111827),
+            legalHighlightGlow = Color(0xFFFBBF24),
+            dieFaceBackground = Color(0xFFFFFFFF),
+            dieBorderColor = Color(0xFF1E293B),
+            diePipColor = Color(0xFF111827),
+            hudSurfaceColor = Color(0xFFFDF8EE),
+            hudSurfaceBorderColor = Color(0xFFD6C29F),
+            hudPrimaryText = Color(0xFF1A1C1E),
+            hudSecondaryText = Color(0xFF474C52),
+        )
+
+        val ClassicRounded = BoardThemePalette(
+            theme = BoardTheme.CLASSIC_ROUNDED,
+            backdropColor = Color(0xFFEFE6D5),
+            backdropAccentColor = Color(0xFFE4D8C1),
+            boardFrameColor = Color(0xFFD8C9AF),
+            boardFrameBorderColor = Color(0xFF9E8D73),
+            bridgeWoodColor = null,
+            bridgePlankLineColor = null,
+            trackTilePrimary = Color(0xFFFFFCF5),
+            trackTileAlternate = Color(0xFFF3ECDD),
+            trackTileBorder = Color(0xFFB3A58E),
+            trackTileLipColor = Color(0xFFC8BCA7),
+            starTileBackground = Color(0xFFE9DEC8),
+            starIconColor = Color(0xFF4D4438),
+            yardCardBackground = Color(0xFFFFFDF9),
+            yardCardActiveBackground = Color(0xFFFFFFFF),
+            yardSocketFill = Color(0xFFF1EADF),
+            yardLabelPrimary = Color(0xFF1B1B1F),
+            yardLabelSecondary = Color(0xFF464950),
+            centerFinishStroke = Color(0xFFFFFFFF),
+            pawnOutlineColor = Color(0xFF14181F),
+            pawnRimColor = Color(0xFFFFFFFF),
+            pawnShadowColor = Color(0x42000000),
+            legalHighlightRing = Color(0xFF111827),
+            legalHighlightGlow = Color(0xFFF59E0B),
+            dieFaceBackground = Color(0xFFFFFFFF),
+            dieBorderColor = Color(0xFF334155),
+            diePipColor = Color(0xFF111827),
+            hudSurfaceColor = Color(0xFFFFFCF6),
+            hudSurfaceBorderColor = Color(0xFFCABCA4),
+            hudPrimaryText = Color(0xFF1B1B1F),
+            hudSecondaryText = Color(0xFF464950),
+        )
+
+        val CleanDark = BoardThemePalette(
+            theme = BoardTheme.CLEAN_DARK,
+            backdropColor = Color(0xFF111620),
+            backdropAccentColor = Color(0xFF192130),
+            boardFrameColor = Color(0xFF161C28),
+            boardFrameBorderColor = Color(0xFF334155),
+            bridgeWoodColor = null,
+            bridgePlankLineColor = null,
+            trackTilePrimary = Color(0xFF19202E),
+            trackTileAlternate = Color(0xFF131924),
+            trackTileBorder = Color(0xFF3A475C),
+            trackTileLipColor = Color(0xFF0C1018),
+            starTileBackground = Color(0xFF1F283A),
+            starIconColor = Color(0xFFCBD5E1),
+            yardCardBackground = Color(0xFF151C28),
+            yardCardActiveBackground = Color(0xFF1C2536),
+            yardSocketFill = Color(0xFF101620),
+            yardLabelPrimary = Color(0xFFF1F5F9),
+            yardLabelSecondary = Color(0xFFCBD5E1),
+            centerFinishStroke = Color(0xFFE2E8F0),
+            pawnOutlineColor = Color(0xFFE2E8F0),
+            pawnRimColor = Color(0xFF0B0F17),
+            pawnShadowColor = Color(0x66000000),
+            legalHighlightRing = Color(0xFFF8FAFC),
+            legalHighlightGlow = Color(0xFFFBBF24),
+            dieFaceBackground = Color(0xFF1E293B),
+            dieBorderColor = Color(0xFF94A3B8),
+            diePipColor = Color(0xFFF8FAFC),
+            hudSurfaceColor = Color(0xFF1A2230),
+            hudSurfaceBorderColor = Color(0xFF334155),
+            hudPrimaryText = Color(0xFFF1F5F9),
+            hudSecondaryText = Color(0xFFCBD5E1),
+        )
+
+        fun forTheme(theme: BoardTheme): BoardThemePalette = when (theme) {
+            BoardTheme.ROYAL_COURTYARD -> RoyalCourtyard
+            BoardTheme.CLASSIC_ROUNDED -> ClassicRounded
+            BoardTheme.CLEAN_DARK -> CleanDark
+        }
+    }
+}

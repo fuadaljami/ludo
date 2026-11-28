@@ -77,13 +77,13 @@ class FourArmBoardGeometryTest {
     }
 
     @Test
-    fun allYardSlotsMatchBoardDocAndYardBounds() {
-        // Exact mapping from docs/BOARD.md Section 3.3
+    fun allYardSlotsMatchRowLayout_stayInsideYardBounds_andSeparateFromHud() {
+        val slotRowY = FourArmBoardGeometry.YARD_SLOT_ROW_OFFSET_Y
         val expectedSlots = listOf(
-            listOf(2f to 11f, 4f to 11f, 2f to 13f, 4f to 13f),     // Arm 0 (cols 0..5, rows 9..14)
-            listOf(2f to 2f, 4f to 2f, 2f to 4f, 4f to 4f),         // Arm 1 (cols 0..5, rows 0..5)
-            listOf(11f to 2f, 13f to 2f, 11f to 4f, 13f to 4f),     // Arm 2 (cols 9..14, rows 0..5)
-            listOf(11f to 11f, 13f to 11f, 11f to 13f, 13f to 13f), // Arm 3 (cols 9..14, rows 9..14)
+            listOf(1.25f to (9f + slotRowY), 2.42f to (9f + slotRowY), 3.58f to (9f + slotRowY), 4.75f to (9f + slotRowY)),
+            listOf(1.25f to (0f + slotRowY), 2.42f to (0f + slotRowY), 3.58f to (0f + slotRowY), 4.75f to (0f + slotRowY)),
+            listOf(10.25f to (0f + slotRowY), 11.42f to (0f + slotRowY), 12.58f to (0f + slotRowY), 13.75f to (0f + slotRowY)),
+            listOf(10.25f to (9f + slotRowY), 11.42f to (9f + slotRowY), 12.58f to (9f + slotRowY), 13.75f to (9f + slotRowY)),
         )
         val yardRanges = listOf(
             (0f..6f * cell) to (9f * cell..15f * cell),
@@ -91,10 +91,18 @@ class FourArmBoardGeometryTest {
             (9f * cell..15f * cell) to (0f..6f * cell),
             (9f * cell..15f * cell) to (9f * cell..15f * cell),
         )
+        val socketRadius = geometry.tokenRadiusPx * 1.15f
 
         for (arm in 0..3) {
             val (xRange, yRange) = yardRanges[arm]
-            for (slot in 0..3) {
+            val innerQuad = geometry.yardInnerQuad(arm)
+            val innerLeft = innerQuad.minOf { it.x }
+            val innerRight = innerQuad.maxOf { it.x }
+            val innerTop = innerQuad.minOf { it.y }
+            val innerBottom = innerQuad.maxOf { it.y }
+            val hudRect = geometry.yardHudBounds(arm)
+
+            val slotCenters = (0..3).map { slot ->
                 val (gx, gy) = expectedSlots[arm][slot]
                 val center = geometry.yardSlotCenter(arm, slot)
                 assertInBoardBounds(center)
@@ -102,7 +110,19 @@ class FourArmBoardGeometryTest {
                 assertEquals(gy * cell, center.y, 0.01f)
                 assertTrue("Yard slot x out of yard bounds", center.x in xRange)
                 assertTrue("Yard slot y out of yard bounds", center.y in yRange)
+                assertTrue("Slot socket left edge out of inner box", center.x - socketRadius >= innerLeft)
+                assertTrue("Slot socket right edge out of inner box", center.x + socketRadius <= innerRight)
+                assertTrue("Slot socket top edge overlaps HUD box", center.y - socketRadius > hudRect.bottom)
+                assertTrue("Slot socket bottom edge out of inner box", center.y + socketRadius <= innerBottom)
+                assertTrue("HUD box must sit inside inner yard", hudRect.top >= innerTop && hudRect.left >= innerLeft)
                 assertEquals(center, geometry.tokenCenter(arm, slot, steps = 0))
+                center
+            }
+            for (i in 0 until 3) {
+                assertTrue(
+                    "Adjacent yard sockets must not overlap",
+                    slotCenters[i + 1].x - slotCenters[i].x > socketRadius * 2f,
+                )
             }
         }
     }

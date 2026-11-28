@@ -3,7 +3,6 @@ package ludo.app.ui.board
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -17,10 +16,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -48,7 +49,8 @@ fun TokenMarkerSwatch(
         val radius = size.minDimension / 2f
         val center = Offset(size.width / 2f, size.height / 2f)
         drawCircle(color = color.fillColor, radius = radius, center = center)
-        drawCircle(color = Color.White, radius = radius, center = center, style = Stroke(width = 2f))
+        drawCircle(color = Color.White, radius = radius, center = center, style = Stroke(width = 1.8f))
+        drawCircle(color = Color.Black.copy(alpha = 0.45f), radius = radius, center = center, style = Stroke(width = 1.1f))
         val markerRadius = radius * 0.46f
         when (color.marker) {
             TokenMarker.CIRCLE -> {
@@ -56,7 +58,7 @@ fun TokenMarkerSwatch(
                     color = color.onFillColor,
                     radius = markerRadius,
                     center = center,
-                    style = Stroke(width = (markerRadius * 0.42f).coerceAtLeast(1.8f)),
+                    style = Stroke(width = (markerRadius * 0.42f).coerceAtLeast(1.6f)),
                 )
             }
             TokenMarker.TRIANGLE -> {
@@ -89,7 +91,198 @@ fun TokenMarkerSwatch(
 }
 
 /**
- * Interactive dice button (>= 48 dp target) displaying pips 1..6 and active player color framing.
+ * Pure 2D vector classic Ludo pawn emblem used across Home and Results screens.
+ */
+@Composable
+fun VectorPawnEmblem(
+    color: LudoColor,
+    modifier: Modifier = Modifier,
+    sizeDp: Int = 36,
+) {
+    val bodyPath = remember { Path() }
+    val markerPath = remember { Path() }
+    Canvas(modifier = modifier.size(sizeDp.dp)) {
+        val r = size.minDimension * 0.38f
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val baseCenter = Offset(cx, cy + r * 0.34f)
+        val baseRadius = r * 0.96f
+        val headCenter = Offset(cx, cy - r * 0.24f)
+        val headRadius = r * 0.68f
+
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.22f),
+            radius = baseRadius,
+            center = Offset(baseCenter.x + r * 0.08f, baseCenter.y + r * 0.16f),
+        )
+        drawCircle(color = color.fillColor, radius = baseRadius, center = baseCenter)
+        drawCircle(
+            color = Color(0xFF14181F),
+            radius = baseRadius,
+            center = baseCenter,
+            style = Stroke(width = 2f),
+        )
+
+        bodyPath.rewind()
+        bodyPath.moveTo(baseCenter.x - baseRadius * 0.72f, baseCenter.y)
+        bodyPath.quadraticTo(
+            cx - headRadius * 0.52f,
+            cy,
+            headCenter.x - headRadius * 0.88f,
+            headCenter.y + headRadius * 0.18f,
+        )
+        bodyPath.lineTo(headCenter.x + headRadius * 0.88f, headCenter.y + headRadius * 0.18f)
+        bodyPath.quadraticTo(
+            cx + headRadius * 0.52f,
+            cy,
+            baseCenter.x + baseRadius * 0.72f,
+            baseCenter.y,
+        )
+        bodyPath.close()
+        drawPath(path = bodyPath, color = color.fillColor)
+        drawPath(
+            path = bodyPath,
+            color = Color(0xFF14181F),
+            style = Stroke(width = 1.6f, join = StrokeJoin.Round),
+        )
+
+        drawCircle(color = color.fillColor, radius = headRadius, center = headCenter)
+        drawCircle(
+            color = Color.White.copy(alpha = 0.75f),
+            radius = headRadius * 0.90f,
+            center = headCenter,
+            style = Stroke(width = 1.3f),
+        )
+        drawCircle(
+            color = Color(0xFF14181F),
+            radius = headRadius,
+            center = headCenter,
+            style = Stroke(width = 1.8f),
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.36f),
+            radius = headRadius * 0.24f,
+            center = Offset(headCenter.x - headRadius * 0.34f, headCenter.y - headRadius * 0.34f),
+        )
+
+        val mr = headRadius * 0.46f
+        when (color.marker) {
+            TokenMarker.CIRCLE -> drawCircle(
+                color = color.onFillColor,
+                radius = mr,
+                center = headCenter,
+                style = Stroke(width = 1.8f),
+            )
+            TokenMarker.TRIANGLE -> {
+                markerPath.rewind()
+                markerPath.moveTo(headCenter.x, headCenter.y - mr)
+                markerPath.lineTo(headCenter.x + mr * 0.9f, headCenter.y + mr * 0.78f)
+                markerPath.lineTo(headCenter.x - mr * 0.9f, headCenter.y + mr * 0.78f)
+                markerPath.close()
+                drawPath(path = markerPath, color = color.onFillColor)
+            }
+            TokenMarker.DIAMOND -> {
+                markerPath.rewind()
+                markerPath.moveTo(headCenter.x, headCenter.y - mr)
+                markerPath.lineTo(headCenter.x + mr, headCenter.y)
+                markerPath.lineTo(headCenter.x, headCenter.y + mr)
+                markerPath.lineTo(headCenter.x - mr, headCenter.y)
+                markerPath.close()
+                drawPath(path = markerPath, color = color.onFillColor)
+            }
+            TokenMarker.SQUARE -> {
+                val half = mr * 0.78f
+                drawRect(
+                    color = color.onFillColor,
+                    topLeft = Offset(headCenter.x - half, headCenter.y - half),
+                    size = Size(half * 2f, half * 2f),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Physical-looking 2D vector pipped die face reused by both the in-yard die and external tray fallback.
+ */
+@Composable
+fun PhysicalDiceFaceCanvas(
+    value: Int?,
+    faceColor: Color,
+    borderColor: Color,
+    pipColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val corner = CornerRadius(w * 0.22f, h * 0.22f)
+        val pipRadius = size.minDimension * 0.105f
+
+        // Subtle beveled bottom shadow lip
+        drawRoundRect(
+            color = borderColor.copy(alpha = 0.28f),
+            topLeft = Offset(0f, h * 0.06f),
+            size = size,
+            cornerRadius = corner,
+        )
+        drawRoundRect(
+            color = faceColor,
+            topLeft = Offset.Zero,
+            size = size,
+            cornerRadius = corner,
+        )
+        drawRoundRect(
+            color = borderColor,
+            topLeft = Offset.Zero,
+            size = size,
+            cornerRadius = corner,
+            style = Stroke(width = 2.2f),
+        )
+
+        val left = w * 0.27f
+        val midX = w * 0.50f
+        val right = w * 0.73f
+        val top = h * 0.27f
+        val midY = h * 0.50f
+        val bottom = h * 0.73f
+
+        val pips: List<Offset> = when (value) {
+            1 -> listOf(Offset(midX, midY))
+            2 -> listOf(Offset(left, top), Offset(right, bottom))
+            3 -> listOf(Offset(left, top), Offset(midX, midY), Offset(right, bottom))
+            4 -> listOf(Offset(left, top), Offset(right, top), Offset(left, bottom), Offset(right, bottom))
+            5 -> listOf(
+                Offset(left, top),
+                Offset(right, top),
+                Offset(midX, midY),
+                Offset(left, bottom),
+                Offset(right, bottom),
+            )
+            6 -> listOf(
+                Offset(left, top),
+                Offset(right, top),
+                Offset(left, midY),
+                Offset(right, midY),
+                Offset(left, bottom),
+                Offset(right, bottom),
+            )
+            else -> listOf(Offset(midX, midY))
+        }
+
+        val alpha = if (value == null) 0.28f else 1f
+        for (pip in pips) {
+            drawCircle(
+                color = pipColor.copy(alpha = alpha),
+                radius = pipRadius,
+                center = pip,
+            )
+        }
+    }
+}
+
+/**
+ * Interactive dice button (>= 48 dp target) for the external tray fallback (compact screens / 5-arm M6).
  */
 @Composable
 fun DiceControlButton(
@@ -129,8 +322,10 @@ fun DiceControlButton(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            DiceFaceCanvas(
+            PhysicalDiceFaceCanvas(
                 value = value,
+                faceColor = Color.White,
+                borderColor = if (enabled) activeColor.fillColor else MaterialTheme.colorScheme.outline,
                 pipColor = if (enabled) activeColor.fillColor else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(40.dp),
             )
@@ -143,73 +338,7 @@ fun DiceControlButton(
                 },
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = if (enabled) activeColor.fillColor else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun DiceFaceCanvas(
-    value: Int?,
-    pipColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val pipRadius = size.minDimension * 0.11f
-
-        drawRoundRect(
-            color = Color.White,
-            topLeft = Offset.Zero,
-            size = size,
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.22f, h * 0.22f),
-        )
-        drawRoundRect(
-            color = pipColor.copy(alpha = 0.55f),
-            topLeft = Offset.Zero,
-            size = size,
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.22f, h * 0.22f),
-            style = Stroke(width = 2.5f),
-        )
-
-        val left = w * 0.27f
-        val midX = w * 0.50f
-        val right = w * 0.73f
-        val top = h * 0.27f
-        val midY = h * 0.50f
-        val bottom = h * 0.73f
-
-        val pips: List<Offset> = when (value) {
-            1 -> listOf(Offset(midX, midY))
-            2 -> listOf(Offset(left, top), Offset(right, bottom))
-            3 -> listOf(Offset(left, top), Offset(midX, midY), Offset(right, bottom))
-            4 -> listOf(Offset(left, top), Offset(right, top), Offset(left, bottom), Offset(right, bottom))
-            5 -> listOf(
-                Offset(left, top),
-                Offset(right, top),
-                Offset(midX, midY),
-                Offset(left, bottom),
-                Offset(right, bottom),
-            )
-            6 -> listOf(
-                Offset(left, top),
-                Offset(right, top),
-                Offset(left, midY),
-                Offset(right, midY),
-                Offset(left, bottom),
-                Offset(right, bottom),
-            )
-            else -> listOf(Offset(midX, midY))
-        }
-
-        val alpha = if (value == null) 0.28f else 1f
-        for (pip in pips) {
-            drawCircle(
-                color = pipColor.copy(alpha = alpha),
-                radius = pipRadius,
-                center = pip,
+                color = if (enabled) Color(0xFF1B1B1F) else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

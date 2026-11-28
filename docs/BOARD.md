@@ -89,14 +89,14 @@ Arm orientation (clockwise around the center `(6..8, 6..8)`):
 
 ### 3.3 Yards (`steps = 0`)
 
-Each yard is a `6 x 6` corner block; the 4 token slot centers sit symmetrically inside the `4 x 4` inner box (offset `+/- 1.0` cell from the yard center):
+Each yard is a `6 x 6` corner block with an inner `5.1 x 5.1` card (inset `0.45` cells). The upper `3.1` cells host the in-yard player HUD and die, while the 4 token slot centers sit in a neat horizontal row at `y0 + 4.48` inside the lower section so token taps and die taps never overlap:
 
 | Arm | Yard Bounds `(cols, rows)` | Slot 0 | Slot 1 | Slot 2 | Slot 3 |
 |---|---|---|---|---|---|
-| `0` (Bottom-Left) | `(0..5, 9..14)` | `(2.0, 11.0)` | `(4.0, 11.0)` | `(2.0, 13.0)` | `(4.0, 13.0)` |
-| `1` (Top-Left) | `(0..5, 0..5)` | `(2.0, 2.0)` | `(4.0, 2.0)` | `(2.0, 4.0)` | `(4.0, 4.0)` |
-| `2` (Top-Right) | `(9..14, 0..5)` | `(11.0, 2.0)` | `(13.0, 2.0)` | `(11.0, 4.0)` | `(13.0, 4.0)` |
-| `3` (Bottom-Right) | `(9..14, 9..14)` | `(11.0, 11.0)` | `(13.0, 11.0)` | `(11.0, 13.0)` | `(13.0, 13.0)` |
+| `0` (Bottom-Left) | `(0..5, 9..14)` | `(1.25, 13.48)` | `(2.42, 13.48)` | `(3.58, 13.48)` | `(4.75, 13.48)` |
+| `1` (Top-Left) | `(0..5, 0..5)` | `(1.25, 4.48)` | `(2.42, 4.48)` | `(3.58, 4.48)` | `(4.75, 4.48)` |
+| `2` (Top-Right) | `(9..14, 0..5)` | `(10.25, 4.48)` | `(11.42, 4.48)` | `(12.58, 4.48)` | `(13.75, 4.48)` |
+| `3` (Bottom-Right) | `(9..14, 9..14)` | `(10.25, 13.48)` | `(11.42, 13.48)` | `(12.58, 13.48)` | `(13.75, 13.48)` |
 
 ---
 

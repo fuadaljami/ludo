@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -45,11 +46,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ludo.app.model.AnimationSpeed
+import ludo.app.model.BoardTheme
 import ludo.app.model.MatchResultsNav
+import ludo.app.ui.board.BoardThemePalette
 import ludo.app.ui.board.DiceControlButton
 import ludo.app.ui.board.LudoBoard
 import ludo.app.ui.board.PlayerHudChip
 import ludo.app.ui.board.TokenMarkerSwatch
+import ludo.app.ui.board.canUseInYardHud
+import ludo.app.ui.board.createBoardGeometry
 import ludo.engine.GamePhase
 
 @Composable
@@ -61,6 +66,7 @@ fun GameScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val themePalette = remember(uiState.boardTheme) { BoardThemePalette.forTheme(uiState.boardTheme) }
 
     fun readReduceMotion(): Boolean {
         val scale = runCatching {
@@ -94,6 +100,7 @@ fun GameScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = themePalette.backdropColor.copy(alpha = 0.14f),
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { innerPadding ->
         BoxWithConstraints(
@@ -101,19 +108,31 @@ fun GameScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
-                .padding(12.dp),
+                .padding(10.dp),
         ) {
             val density = LocalDensity.current
             val isLandscape = maxWidth > maxHeight
+            val arms = uiState.snapshot.board.arms
 
             if (isLandscape) {
-                val sidePanelReserve = (maxWidth * 0.42f).coerceIn(260.dp, 380.dp)
-                val boardMaxSide = minOf(maxHeight, (maxWidth - sidePanelReserve - 16.dp).coerceAtLeast(220.dp))
+                val maxBoardSquare = minOf(maxHeight, (maxWidth - 220.dp).coerceAtLeast(200.dp))
+                val candidateSizePx = with(density) { maxBoardSquare.toPx() }.coerceAtLeast(120f)
+                val probeGeom = remember(arms, candidateSizePx) { createBoardGeometry(arms, candidateSizePx) }
+                val useInYard = canUseInYardHud(probeGeom, density.density)
+
+                val sidePanelReserve = if (useInYard) {
+                    (maxWidth * 0.28f).coerceIn(210.dp, 300.dp)
+                } else {
+                    (maxWidth * 0.42f).coerceIn(260.dp, 380.dp)
+                }
+                val boardMaxSide = minOf(maxHeight, (maxWidth - sidePanelReserve - 12.dp).coerceAtLeast(220.dp))
                 val boardSizePx = with(density) { boardMaxSide.toPx() }.coerceAtLeast(120f)
+                val finalGeom = remember(arms, boardSizePx) { createBoardGeometry(arms, boardSizePx) }
+                val finalUseInYard = canUseInYardHud(finalGeom, density.density)
 
                 Row(
                     modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -125,6 +144,8 @@ fun GameScreen(
                         LudoBoard(
                             uiState = uiState,
                             boardSizePx = boardSizePx,
+                            useInYardHud = finalUseInYard,
+                            onRoll = viewModel::rollDice,
                             onBoardTap = viewModel::onBoardTap,
                             onSelectDisambiguatedMove = viewModel::playMove,
                             onDismissDisambiguation = viewModel::dismissDisambiguation,
@@ -133,7 +154,7 @@ fun GameScreen(
 
                     Column(
                         modifier = Modifier
-                            .widthIn(min = 260.dp, max = 380.dp)
+                            .widthIn(min = 210.dp, max = sidePanelReserve)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -142,19 +163,33 @@ fun GameScreen(
                         TopActionRow(
                             onPause = { viewModel.setPaused(true) },
                             turnCount = uiState.totalTurns,
+                            themeName = uiState.boardTheme.displayName,
                         )
-                        PlayerHudStrip(uiState = uiState, twoColumnGrid = true)
                         StatusBannerCard(uiState = uiState)
-                        Spacer(modifier = Modifier.weight(1f, fill = false))
-                        ActiveDicePanel(
-                            uiState = uiState,
-                            onRoll = viewModel::rollDice,
-                        )
+                        if (!finalUseInYard) {
+                            PlayerHudStrip(uiState = uiState, twoColumnGrid = true)
+                            Spacer(modifier = Modifier.weight(1f, fill = false))
+                            ActiveDicePanel(
+                                uiState = uiState,
+                                onRoll = viewModel::rollDice,
+                            )
+                        }
                     }
                 }
             } else {
-                val reservedVertical = 228.dp
-                val boardMaxSide = minOf(maxWidth, (maxHeight - reservedVertical).coerceAtLeast(220.dp))
+                // Portrait: try maximizing board with compact top bar + banner first; fall back if yard is too narrow
+                val compactReservedVertical = 114.dp
+                val wideBoardMaxSide = minOf(maxWidth, (maxHeight - compactReservedVertical).coerceAtLeast(220.dp))
+                val wideBoardSizePx = with(density) { wideBoardMaxSide.toPx() }.coerceAtLeast(120f)
+                val probeGeom = remember(arms, wideBoardSizePx) { createBoardGeometry(arms, wideBoardSizePx) }
+                val useInYard = canUseInYardHud(probeGeom, density.density)
+
+                val boardMaxSide = if (useInYard) {
+                    wideBoardMaxSide
+                } else {
+                    val fallbackReservedVertical = 228.dp
+                    minOf(maxWidth, (maxHeight - fallbackReservedVertical).coerceAtLeast(220.dp))
+                }
                 val boardSizePx = with(density) { boardMaxSide.toPx() }.coerceAtLeast(120f)
 
                 Column(
@@ -164,13 +199,16 @@ fun GameScreen(
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         TopActionRow(
                             onPause = { viewModel.setPaused(true) },
                             turnCount = uiState.totalTurns,
+                            themeName = uiState.boardTheme.displayName,
                         )
-                        PlayerHudStrip(uiState = uiState, twoColumnGrid = false)
+                        if (!useInYard) {
+                            PlayerHudStrip(uiState = uiState, twoColumnGrid = false)
+                        }
                         StatusBannerCard(uiState = uiState)
                     }
 
@@ -183,16 +221,20 @@ fun GameScreen(
                         LudoBoard(
                             uiState = uiState,
                             boardSizePx = boardSizePx,
+                            useInYardHud = useInYard,
+                            onRoll = viewModel::rollDice,
                             onBoardTap = viewModel::onBoardTap,
                             onSelectDisambiguatedMove = viewModel::playMove,
                             onDismissDisambiguation = viewModel::dismissDisambiguation,
                         )
                     }
 
-                    ActiveDicePanel(
-                        uiState = uiState,
-                        onRoll = viewModel::rollDice,
-                    )
+                    if (!useInYard) {
+                        ActiveDicePanel(
+                            uiState = uiState,
+                            onRoll = viewModel::rollDice,
+                        )
+                    }
                 }
             }
         }
@@ -202,9 +244,11 @@ fun GameScreen(
         PauseDialog(
             animationSpeed = uiState.animationSpeed,
             autoPlaySingleMove = uiState.autoPlaySingleMove,
+            boardTheme = uiState.boardTheme,
             onResume = { viewModel.setPaused(false) },
             onSelectSpeed = viewModel::setAnimationSpeed,
             onToggleAutoPlay = viewModel::setAutoPlaySingleMove,
+            onSelectTheme = viewModel::setBoardTheme,
             onRestart = viewModel::restartMatch,
             onQuitToHome = onQuitToHome,
         )
@@ -215,17 +259,25 @@ fun GameScreen(
 private fun TopActionRow(
     onPause: () -> Unit,
     turnCount: Int,
+    themeName: String,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(
-            text = "Turn $turnCount",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
+        Column {
+            Text(
+                text = "Turn $turnCount",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = themeName,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         OutlinedButton(
             onClick = onPause,
             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
@@ -287,20 +339,27 @@ private fun PlayerHudStrip(
 
 @Composable
 private fun StatusBannerCard(uiState: GameUiState) {
+    val activeColor = uiState.activePlayer.color
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, activeColor.fillColor.copy(alpha = 0.55f)),
     ) {
-        Text(
-            text = uiState.statusBanner,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+        Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TokenMarkerSwatch(color = activeColor, sizeDp = 16)
+            Text(
+                text = uiState.statusBanner,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -369,9 +428,11 @@ private fun ActiveDicePanel(
 private fun PauseDialog(
     animationSpeed: AnimationSpeed,
     autoPlaySingleMove: Boolean,
+    boardTheme: BoardTheme,
     onResume: () -> Unit,
     onSelectSpeed: (AnimationSpeed) -> Unit,
     onToggleAutoPlay: (Boolean) -> Unit,
+    onSelectTheme: (BoardTheme) -> Unit,
     onRestart: () -> Unit,
     onQuitToHome: () -> Unit,
 ) {
@@ -379,7 +440,10 @@ private fun PauseDialog(
         onDismissRequest = onResume,
         title = { Text("Match Paused") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
                     text = "Animation Speed",
                     style = MaterialTheme.typography.labelLarge,
@@ -392,6 +456,23 @@ private fun PauseDialog(
                             onClick = { onSelectSpeed(speed) },
                             label = { Text(speed.label) },
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = "Board Theme",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BoardTheme.entries.forEach { theme ->
+                        FilterChip(
+                            selected = boardTheme == theme,
+                            onClick = { onSelectTheme(theme) },
+                            label = { Text(theme.displayName) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
                         )
                     }
                 }

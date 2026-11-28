@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import ludo.app.model.LudoColor
 import ludo.app.model.PlayerSetupConfig
 import ludo.app.ui.board.TokenMarkerSwatch
+import ludo.app.ui.board.VectorPawnEmblem
 
 private val StringListSaver = listSaver<List<String>, String>(
     save = { it },
@@ -150,17 +151,18 @@ fun PassAndPlaySetupScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                TokenMarkerSwatch(color = assignedColor, sizeDp = 24)
+                                VectorPawnEmblem(color = assignedColor, sizeDp = 30)
                                 Text(
                                     text = "Player ${seat + 1}",
-                                    style = androidx.compose.material3.MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Spacer(modifier = Modifier.weight(1f))
                                 Text(
                                     text = assignedColor.displayName,
-                                    style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
-                                    color = assignedColor.fillColor,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
 

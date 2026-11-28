@@ -1,6 +1,7 @@
 package ludo.app.ui.board
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import ludo.engine.BoardSpec
 
 /**
@@ -59,7 +60,17 @@ class FourArmBoardGeometry(
     override fun yardInnerQuad(arm: Int): List<Offset> {
         require(arm in 0 until board.arms) { "Arm $arm out of range 0..3" }
         val (x0, y0) = YARD_ORIGINS[arm]
-        return cellQuad(x0 + 1f, y0 + 1f, 4f, 4f)
+        return cellQuad(x0 + YARD_INNER_INSET, y0 + YARD_INNER_INSET, YARD_INNER_SIZE, YARD_INNER_SIZE)
+    }
+
+    override fun yardHudBounds(arm: Int): Rect {
+        require(arm in 0 until board.arms) { "Arm $arm out of range 0..3" }
+        val (x0, y0) = YARD_ORIGINS[arm]
+        val left = (x0 + YARD_INNER_INSET) * cellSizePx
+        val top = (y0 + YARD_INNER_INSET) * cellSizePx
+        val right = (x0 + YARD_INNER_INSET + YARD_INNER_SIZE) * cellSizePx
+        val bottom = (y0 + YARD_HUD_BOTTOM) * cellSizePx
+        return Rect(left = left, top = top, right = right, bottom = bottom)
     }
 
     override fun finishCenter(arm: Int): Offset {
@@ -89,6 +100,10 @@ class FourArmBoardGeometry(
 
     companion object {
         const val GRID_SIZE = 15f
+        const val YARD_INNER_INSET = 0.45f
+        const val YARD_INNER_SIZE = 5.10f
+        const val YARD_HUD_BOTTOM = 3.55f
+        const val YARD_SLOT_ROW_OFFSET_Y = 4.48f
 
         private data class GridCell(val col: Int, val row: Int)
         private data class GridPoint(val x: Float, val y: Float)
@@ -137,17 +152,18 @@ class FourArmBoardGeometry(
             GridCell(9, 9), // Arm 3: Bottom-Right
         )
 
-        /** Exact yard slot centers from `docs/BOARD.md` Section 3.3. */
-        private val YARD_SLOTS: List<List<GridPoint>> = listOf(
-            // Arm 0 (Bottom-Left)
-            listOf(GridPoint(2f, 11f), GridPoint(4f, 11f), GridPoint(2f, 13f), GridPoint(4f, 13f)),
-            // Arm 1 (Top-Left)
-            listOf(GridPoint(2f, 2f), GridPoint(4f, 2f), GridPoint(2f, 4f), GridPoint(4f, 4f)),
-            // Arm 2 (Top-Right)
-            listOf(GridPoint(11f, 2f), GridPoint(13f, 2f), GridPoint(11f, 4f), GridPoint(13f, 4f)),
-            // Arm 3 (Bottom-Right)
-            listOf(GridPoint(11f, 11f), GridPoint(13f, 11f), GridPoint(11f, 13f), GridPoint(13f, 13f)),
-        )
+        /**
+         * Horizontal row yard slot centers leaving top [YARD_HUD_BOTTOM] clear for the in-yard
+         * player badge & >= 48 dp die (with non-overlapping sockets inside `yardInnerQuad`).
+         */
+        private val YARD_SLOTS: List<List<GridPoint>> = YARD_ORIGINS.map { (x0, y0) ->
+            listOf(
+                GridPoint(x0 + 1.25f, y0 + YARD_SLOT_ROW_OFFSET_Y),
+                GridPoint(x0 + 2.42f, y0 + YARD_SLOT_ROW_OFFSET_Y),
+                GridPoint(x0 + 3.58f, y0 + YARD_SLOT_ROW_OFFSET_Y),
+                GridPoint(x0 + 4.75f, y0 + YARD_SLOT_ROW_OFFSET_Y),
+            )
+        }
 
         /** Exact finish triangle centers from `docs/BOARD.md` Section 3.2. */
         private val FINISH_CENTERS: List<GridPoint> = listOf(

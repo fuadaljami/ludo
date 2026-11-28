@@ -27,30 +27,34 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import ludo.app.model.LudoColor
-import ludo.app.ui.board.TokenMarkerSwatch
+import ludo.app.ui.board.VectorPawnEmblem
 
 @Composable
 fun HomeScreen(
+    hasResumableSave: Boolean,
+    noticeMessage: String?,
+    onDismissNotice: () -> Unit,
     onPassAndPlayClick: () -> Unit,
     onPlayVsBotsClick: () -> Unit,
+    onResumeClick: () -> Unit,
+    onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
 
-    fun showComingSoon(feature: String, milestone: String) {
-        scope.launch {
+    LaunchedEffect(noticeMessage) {
+        if (!noticeMessage.isNullOrBlank()) {
             snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar("$feature is planned for $milestone")
+            snackbarHostState.showSnackbar(noticeMessage)
+            onDismissNotice()
         }
     }
 
@@ -77,15 +81,16 @@ fun HomeScreen(
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shadowElevation = 2.dp,
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         LudoColor.entries.forEach { color ->
-                            TokenMarkerSwatch(color = color, sizeDp = 28)
+                            VectorPawnEmblem(color = color, sizeDp = 36)
                         }
                     }
                 }
@@ -143,45 +148,51 @@ fun HomeScreen(
                     }
                 }
 
-                StubMenuButton(
-                    title = "Resume Match",
-                    subtitle = "Coming in M5",
-                    onClick = { showComingSoon("Match persistence & resume", "M5") },
-                )
+                OutlinedButton(
+                    onClick = onResumeClick,
+                    enabled = hasResumableSave,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 56.dp),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "Resume Match",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = if (hasResumableSave) {
+                                "Continue your saved match"
+                            } else {
+                                "No active match saved"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
 
-                StubMenuButton(
-                    title = "Settings",
-                    subtitle = "Audio, haptics & saved preferences in M5",
-                    onClick = { showComingSoon("Audio & persistence settings", "M5") },
-                )
+                OutlinedButton(
+                    onClick = onSettingsClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 56.dp),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Sound, haptics, speed & board theme",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
-        }
-    }
-}
-
-@Composable
-private fun StubMenuButton(
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp),
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
