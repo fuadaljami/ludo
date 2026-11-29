@@ -23,7 +23,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -42,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ludo.app.model.AnimationSpeed
 import ludo.app.model.AppSettings
+import ludo.app.model.AvatarStyle
 import ludo.app.model.BoardTheme
 import ludo.app.model.LudoColor
 import ludo.app.ui.board.BoardThemePalette
@@ -49,7 +49,10 @@ import ludo.app.ui.components.BackArrowIcon
 import ludo.app.ui.components.Game3DChoiceChip
 import ludo.app.ui.components.Game3DIconButton
 import ludo.app.ui.components.GamePanelCard
+import ludo.app.ui.components.LocalUiClickSound
+import ludo.app.ui.components.PlayerAvatarMedallion
 import ludo.app.ui.components.ThemedAppBackdrop
+import ludo.app.ui.components.ThemedGameSwitch
 
 @Composable
 fun SettingsScreen(
@@ -61,6 +64,7 @@ fun SettingsScreen(
     onToggleAutoPlay: (Boolean) -> Unit,
     onSelectTheme: (BoardTheme) -> Unit,
     modifier: Modifier = Modifier,
+    onSelectAvatarStyle: (AvatarStyle) -> Unit = {},
 ) {
     val palette = remember(settings.boardTheme) { BoardThemePalette.forTheme(settings.boardTheme) }
 
@@ -198,6 +202,49 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
+                                text = "Avatar Style",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.hudPrimaryText,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                AvatarStyle.entries.forEach { style ->
+                                    val previewColor = if (style == AvatarStyle.MASCOTS) LudoColor.RED else LudoColor.BLUE
+                                    Game3DChoiceChip(
+                                        selected = settings.avatarStyle == style,
+                                        onClick = { onSelectAvatarStyle(style) },
+                                        label = style.displayName,
+                                        selectedColor = palette.primaryActionColor,
+                                        selectedTextColor = palette.onPrimaryActionText,
+                                        unselectedColor = Color(0xFFF1F5F9),
+                                        unselectedTextColor = Color(0xFF1E293B),
+                                        contentPaddingHorizontal = 6.dp,
+                                        textStyle = MaterialTheme.typography.labelMedium,
+                                        leadingIcon = {
+                                            PlayerAvatarMedallion(
+                                                color = previewColor,
+                                                avatarStyle = style,
+                                                size = 22.dp,
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    GamePanelCard(palette = palette, cornerRadius = 18.dp) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
                                 text = "Board Theme",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
@@ -226,11 +273,15 @@ private fun SettingToggleRow(
     palette: BoardThemePalette,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val playUiClick = LocalUiClickSound.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
-            .clickable { onCheckedChange(!checked) }
+            .clickable {
+                playUiClick()
+                onCheckedChange(!checked)
+            }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -248,9 +299,10 @@ private fun SettingToggleRow(
                 color = palette.hudSecondaryText,
             )
         }
-        Switch(
+        ThemedGameSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            palette = palette,
             modifier = Modifier.semantics {
                 contentDescription = title
             },
@@ -266,8 +318,12 @@ fun BoardThemeOptionCard(
     modifier: Modifier = Modifier,
 ) {
     val palette = BoardThemePalette.forTheme(theme)
+    val playUiClick = LocalUiClickSound.current
     Surface(
-        onClick = onSelect,
+        onClick = {
+            playUiClick()
+            onSelect()
+        },
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 64.dp)

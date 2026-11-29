@@ -79,12 +79,34 @@ class BoardThemeContrastTest {
             assertWcagAaText(p.onBackdropTextSecondary, p.backdropColor, "$prefix onBackdropSecondary/top")
             assertWcagAaText(p.onBackdropTextSecondary, p.backdropBottomColor, "$prefix onBackdropSecondary/bottom")
 
+            // 3. Themed Switch contrast across checked, unchecked, and disabled states (>= 3.0:1)
+            val sp = BoardThemePalette.switchPaletteFor(theme)
+            assertNonTextContrast(sp.checkedThumbColor, sp.checkedTrackColor, "$prefix switch checkedThumb/track")
+            assertNonTextContrast(sp.checkedTrackColor, p.hudSurfaceColor, "$prefix switch checkedTrack/surface")
+            assertNonTextContrast(sp.uncheckedThumbColor, sp.uncheckedTrackColor, "$prefix switch uncheckedThumb/track")
+            assertNonTextContrast(sp.uncheckedBorderColor, p.hudSurfaceColor, "$prefix switch uncheckedBorder/surface")
+            assertNonTextContrast(sp.disabledCheckedThumbColor, sp.disabledCheckedTrackColor, "$prefix switch disabledCheckedThumb/track")
+            assertNonTextContrast(sp.disabledCheckedTrackColor, p.hudSurfaceColor, "$prefix switch disabledCheckedTrack/surface")
+            assertNonTextContrast(sp.disabledUncheckedThumbColor, sp.disabledUncheckedTrackColor, "$prefix switch disabledUncheckedThumb/track")
+            assertNonTextContrast(sp.disabledUncheckedBorderColor, p.hudSurfaceColor, "$prefix switch disabledUncheckedBorder/surface")
+
             // Token marker on token fill (>= 3.0:1)
             for (ludoColor in LudoColor.entries) {
                 assertNonTextContrast(
                     ludoColor.onFillColor,
                     ludoColor.fillColor,
                     "$prefix ${ludoColor.name} marker/fill",
+                )
+                val banner = BoardThemePalette.activeTurnBannerColors(ludoColor, theme)
+                assertWcagAaText(
+                    banner.contentColor,
+                    banner.backgroundColor,
+                    "$prefix ${ludoColor.name} activeTurnBanner text/bg",
+                )
+                assertWcagAaText(
+                    banner.turnPillTextColor,
+                    banner.turnPillBackgroundColor,
+                    "$prefix ${ludoColor.name} activeTurnBanner pillText/pillBg",
                 )
             }
         }

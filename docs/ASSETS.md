@@ -21,16 +21,21 @@ All audio, visual art, and icon assets in this repository are either self-genera
 | `capture.wav` | `GameEvent.TokenCaptured` | 260 ms | Punchy descending swoop (620 -> 115 Hz) + 98 Hz sub-thud impact |
 | `pawn_home.wav` | `GameEvent.TokenFinished` | 380 ms | Celebratory C5-E5-G5-C6 ascending chime chord |
 | `victory.wav` | `GameEvent.GameOver` | 820 ms | Upbeat major arpeggio fanfare resolving to sustained C6-E6-G6 chord |
+| `ui_click.wav` | UI button, chip & switch taps | 40 ms | Warm, subtle wooden tap/pop (290 Hz wood body + 660 -> 500 Hz pop) normalized to gentle 0.36 peak |
 
 ### Adaptive App Icon & Legacy Fallbacks
 
-- **Adaptive Vector Layers (`app/src/main/res/`):**
-  - `drawable/ic_launcher_background.xml`: Royal Courtyard turquoise layered circles.
-  - `drawable/ic_launcher_foreground.xml`: 2D vector Ludo board & center pawn crown strictly inside the 66 dp safe zone (`[21..87]` on the 108 dp viewport).
-  - `drawable/ic_launcher_monochrome.xml`: Android 13+ monochrome themed-icon silhouette (`mipmap-anydpi-v33/`).
+- **Source Artwork:** `art/app_icon_source.jpg` (`2048 × 2048`), processed deterministically offline via `java tools/GenerateAssets.java --icons` using bicubic resampling (`RenderingHints.VALUE_INTERPOLATION_BICUBIC`).
+- **Deterministic Full-Bleed Crop Constants (`GenerateAssets.java`):**
+  - `ICON_CROP_LEFT = 148`, `ICON_CROP_TOP = 148`, `ICON_CROP_SIZE = 1752` (crops strictly inside the source image's white corners and dark rounded border, with corner-radius masking over seamless quadrant & track bleeds).
+  - `ADAPTIVE_CORE_INSET_DP = 14.0` on `ADAPTIVE_GRID_DP = 108.0` (places `"LUDO"`, crown, and die inside the `66 dp` safe zone `[21..87]` while extending the 4-color board quadrants past `72 dp` to the `108 dp` edges).
+- **Adaptive Icon Layers (`app/src/main/res/`):**
+  - `mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher_foreground.png` (`108`, `162`, `216`, `324`, `432` px): full-bleed 4-color board & `"LUDO"` artwork.
+  - `drawable/ic_launcher_background.xml`: seamless `#0D1528` dark navy base layer.
+  - `drawable/ic_launcher_monochrome.xml`: hand-authored Android 13+ monochrome vector Ludo emblem (`mipmap-anydpi-v33/`).
   - `mipmap-anydpi-v26/ic_launcher.xml`, `ic_launcher_round.xml` and `mipmap-anydpi-v33/ic_launcher.xml`, `ic_launcher_round.xml`.
 - **Legacy API 24–25 PNGs (`mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png` and `ic_launcher_round.png`):**
-  - Rendered deterministically offline via `tools/GenerateAssets.java --icons` (`48`, `72`, `96`, `144`, and `192` px).
+  - Rendered deterministically offline via `java tools/GenerateAssets.java --icons` (`48`, `72`, `96`, `144`, and `192` px), with an anti-aliased rounded-square mask (`ic_launcher.png`) and circular alpha mask (`ic_launcher_round.png`).
 
 ## 2. Third-Party Dependencies & Licenses (`gradle/libs.versions.toml`)
 

@@ -1,5 +1,10 @@
 package ludo.app.ui.components
 
+import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -22,11 +27,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,17 +51,111 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import ludo.app.model.BoardTheme
 import ludo.app.ui.board.BoardThemePalette
-import kotlin.math.roundToInt
+
+fun readSystemReduceMotion(context: Context): Boolean {
+    val scale = runCatching {
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        )
+    }.getOrDefault(1f)
+    return scale == 0f
+}
+
+/**
+ * Observes `Settings.Global.ANIMATOR_DURATION_SCALE` dynamically at use time (via both
+ * [ContentObserver] and `ON_START`) so toggling reduce-motion takes effect immediately.
+ */
+@Composable
+fun rememberReduceMotion(): Boolean {
+    val context = LocalContext.current
+    var reduceMotion by remember(context) { mutableStateOf(readSystemReduceMotion(context)) }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        reduceMotion = readSystemReduceMotion(context)
+    }
+
+    DisposableEffect(context) {
+        val resolver = context.contentResolver
+        val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduceMotion = readSystemReduceMotion(context)
+            }
+        }
+        runCatching { resolver.registerContentObserver(uri, false, observer) }
+        onDispose {
+            runCatching { resolver.unregisterContentObserver(observer) }
+        }
+    }
+
+    return reduceMotion
+}
+
+/**
+ * Lightweight CompositionLocal callback for tactile menu & button tap audio (`ui_click.wav`).
+ */
+val LocalUiClickSound = staticCompositionLocalOf<() -> Unit> { {} }
+
+/**
+ * Theme-matched [Switch] that triggers [LocalUiClickSound] on user tap.
+ */
+@Composable
+fun ThemedGameSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    palette: BoardThemePalette,
+    modifier: Modifier = Modifier,
+) {
+    val playUiClick = LocalUiClickSound.current
+    Switch(
+        checked = checked,
+        onCheckedChange = { newValue ->
+            playUiClick()
+            onCheckedChange(newValue)
+        },
+        colors = themedSwitchColors(palette),
+        modifier = modifier,
+    )
+}
+
+/**
+ * Theme-matched emerald/amber [SwitchColors] with verified WCAG contrast across checked,
+ * unchecked, and disabled states against [BoardThemePalette.hudSurfaceColor].
+ */
+@Composable
+fun themedSwitchColors(palette: BoardThemePalette): SwitchColors {
+    val sp = remember(palette.theme) { BoardThemePalette.switchPaletteFor(palette.theme) }
+    return SwitchDefaults.colors(
+        checkedThumbColor = sp.checkedThumbColor,
+        checkedTrackColor = sp.checkedTrackColor,
+        checkedBorderColor = sp.checkedBorderColor,
+        uncheckedThumbColor = sp.uncheckedThumbColor,
+        uncheckedTrackColor = sp.uncheckedTrackColor,
+        uncheckedBorderColor = sp.uncheckedBorderColor,
+        disabledCheckedThumbColor = sp.disabledCheckedThumbColor,
+        disabledCheckedTrackColor = sp.disabledCheckedTrackColor,
+        disabledCheckedBorderColor = sp.disabledCheckedBorderColor,
+        disabledUncheckedThumbColor = sp.disabledUncheckedThumbColor,
+        disabledUncheckedTrackColor = sp.disabledUncheckedTrackColor,
+        disabledUncheckedBorderColor = sp.disabledUncheckedBorderColor,
+    )
+}
 
 /**
  * Full-bleed themed gradient backdrop cached via `drawWithCache` (zero per-frame blur or allocations).
@@ -169,6 +275,7 @@ fun Game3DButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val playUiClick = LocalUiClickSound.current
     val effectiveContainer = if (enabled) containerColor else Color(0xFFCBD5E1)
     val effectiveContent = if (enabled) contentColor else Color(0xFF475569)
     val effectiveLip = if (enabled) lipColor else Color(0xFF94A3B8)
@@ -223,7 +330,10 @@ fun Game3DButton(
                     interactionSource = interactionSource,
                     indication = null,
                     enabled = enabled,
-                    onClick = onClick,
+                    onClick = {
+                        playUiClick()
+                        onClick()
+                    },
                 )
                 .padding(horizontal = contentPaddingHorizontal, vertical = contentPaddingVertical),
             contentAlignment = Alignment.Center,
@@ -289,6 +399,9 @@ fun Game3DChoiceChip(
     modifier: Modifier = Modifier,
     lipHeight: Dp = 3.dp,
     reduceMotion: Boolean = false,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    contentPaddingHorizontal: Dp = 8.dp,
+    textStyle: TextStyle? = null,
 ) {
     val bg = if (selected) selectedColor else unselectedColor
     val fg = if (selected) selectedTextColor else unselectedTextColor
@@ -305,18 +418,35 @@ fun Game3DChoiceChip(
         cornerRadius = 12.dp,
         minHeight = 45.dp,
         reduceMotion = reduceMotion,
-        contentPaddingHorizontal = 8.dp,
+        contentPaddingHorizontal = contentPaddingHorizontal,
         contentPaddingVertical = 6.dp,
         modifier = modifier,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-            color = fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (leadingIcon != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                leadingIcon()
+                Text(
+                    text = label,
+                    style = textStyle ?: MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = fg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            Text(
+                text = label,
+                style = textStyle ?: MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

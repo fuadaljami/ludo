@@ -32,10 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,15 +42,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import ludo.app.model.AvatarStyle
 import ludo.app.model.BoardTheme
 import ludo.app.model.LudoColor
 import ludo.app.model.MatchResultsNav
@@ -61,18 +56,18 @@ import ludo.app.model.PlayerController
 import ludo.app.model.winHeadlineLabel
 import ludo.app.ui.board.BoardThemePalette
 import ludo.app.ui.board.TokenMarkerSwatch
-import ludo.app.ui.components.BotRobotIcon
 import ludo.app.ui.components.Game3DButton
 import ludo.app.ui.components.GamePanelCard
 import ludo.app.ui.components.HomeHouseIcon
-import ludo.app.ui.components.HumanAvatarIcon
 import ludo.app.ui.components.MedalBadgeIcon
+import ludo.app.ui.components.PlayerAvatarMedallion
 import ludo.app.ui.components.ReplayIcon
 import ludo.app.ui.components.SlidersTuneIcon
 import ludo.app.ui.components.StatCaptureIcon
 import ludo.app.ui.components.StatTurnsIcon
 import ludo.app.ui.components.ThemedAppBackdrop
 import ludo.app.ui.components.VictoryWinnerCrest
+import ludo.app.ui.components.rememberReduceMotion
 
 private data class ConfettiPiece(
     val startXFrac: Float,
@@ -107,18 +102,11 @@ fun ResultsScreen(
     onHome: () -> Unit,
     modifier: Modifier = Modifier,
     boardTheme: BoardTheme = BoardTheme.ROYAL_COURTYARD,
+    avatarStyle: AvatarStyle = AvatarStyle.MASCOTS,
 ) {
     val winner = summary.standings.firstOrNull()
     val palette = remember(boardTheme) { BoardThemePalette.forTheme(boardTheme) }
-    val context = LocalContext.current
-    var reduceMotion by remember { mutableStateOf(false) }
-
-    LifecycleEventEffect(Lifecycle.Event.ON_START) {
-        val scale = runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        }.getOrDefault(1f)
-        reduceMotion = scale == 0f
-    }
+    val reduceMotion = rememberReduceMotion()
 
     val confettiProgress = remember { Animatable(0f) }
     LaunchedEffect(reduceMotion) {
@@ -276,16 +264,26 @@ fun ResultsScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         MedalBadgeIcon(rank = standing.rank, size = 26.dp)
-                                        TokenMarkerSwatch(color = standing.color, sizeDp = 20)
+                                        PlayerAvatarMedallion(
+                                            color = standing.color,
+                                            avatarStyle = avatarStyle,
+                                            size = 28.dp,
+                                        )
                                         if (controller is PlayerController.Bot) {
-                                            BotRobotIcon(
-                                                tint = Color(0xFF334155),
-                                                size = 18.dp,
-                                                eyeCutoutColor = Color.White,
-                                            )
-                                        } else {
-                                            HumanAvatarIcon(tint = Color(0xFF334155), size = 18.dp)
+                                            Surface(
+                                                shape = RoundedCornerShape(5.dp),
+                                                color = standing.color.fillColor.copy(alpha = 0.16f),
+                                            ) {
+                                                Text(
+                                                    text = controller.difficulty.shortLabel.uppercase(),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color(0xFF1A1C1E),
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                            }
                                         }
+                                        TokenMarkerSwatch(color = standing.color, sizeDp = 16)
                                         Text(
                                             text = standing.name,
                                             style = MaterialTheme.typography.bodyLarge,

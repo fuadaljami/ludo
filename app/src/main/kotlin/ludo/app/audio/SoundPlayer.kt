@@ -20,6 +20,7 @@ enum class SoundEffect {
     CAPTURE,
     PAWN_HOME,
     VICTORY,
+    UI_CLICK,
 }
 
 interface SoundPlayer {
@@ -76,6 +77,7 @@ class SoundPoolSoundPlayer(
                 SoundEffect.CAPTURE to R.raw.capture,
                 SoundEffect.PAWN_HOME to R.raw.pawn_home,
                 SoundEffect.VICTORY to R.raw.victory,
+                SoundEffect.UI_CLICK to R.raw.ui_click,
             )
             for ((effect, resId) in rawMap) {
                 if (released.get()) break

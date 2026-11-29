@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import ludo.app.model.AnimationSpeed
 import ludo.app.model.AppSettings
+import ludo.app.model.AvatarStyle
 import ludo.app.model.BoardTheme
 import okio.FileSystem
 import okio.Path.Companion.toPath
@@ -34,6 +35,7 @@ interface SettingsRepository {
     suspend fun setAnimationSpeed(speed: AnimationSpeed)
     suspend fun setAutoPlaySingleMove(enabled: Boolean)
     suspend fun setBoardTheme(theme: BoardTheme)
+    suspend fun setAvatarStyle(style: AvatarStyle)
 }
 
 /**
@@ -55,6 +57,9 @@ class DataStoreSettingsRepository internal constructor(
             boardTheme = prefs[KEY_BOARD_THEME]?.let { raw ->
                 runCatching { BoardTheme.valueOf(raw) }.getOrNull()
             } ?: BoardTheme.ROYAL_COURTYARD,
+            avatarStyle = prefs[KEY_AVATAR_STYLE]?.let { raw ->
+                runCatching { AvatarStyle.valueOf(raw) }.getOrNull()
+            } ?: AvatarStyle.MASCOTS,
         )
     }
 
@@ -78,6 +83,10 @@ class DataStoreSettingsRepository internal constructor(
         dataStore.edit { it[KEY_BOARD_THEME] = theme.name }
     }
 
+    override suspend fun setAvatarStyle(style: AvatarStyle) {
+        dataStore.edit { it[KEY_AVATAR_STYLE] = style.name }
+    }
+
     companion object {
         const val SETTINGS_FILE_NAME = "ludo_settings.preferences_pb"
 
@@ -86,6 +95,7 @@ class DataStoreSettingsRepository internal constructor(
         private val KEY_ANIMATION_SPEED = stringPreferencesKey("animation_speed")
         private val KEY_AUTO_PLAY_SINGLE_MOVE = booleanPreferencesKey("auto_play_single_move")
         private val KEY_BOARD_THEME = stringPreferencesKey("board_theme")
+        private val KEY_AVATAR_STYLE = stringPreferencesKey("avatar_style")
 
         fun create(
             produceFile: () -> File,
@@ -139,5 +149,9 @@ class InMemorySettingsRepository(
 
     override suspend fun setBoardTheme(theme: BoardTheme) {
         _settings.update { it.copy(boardTheme = theme) }
+    }
+
+    override suspend fun setAvatarStyle(style: AvatarStyle) {
+        _settings.update { it.copy(avatarStyle = style) }
     }
 }

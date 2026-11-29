@@ -24,22 +24,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import ludo.app.model.BoardTheme
 import ludo.app.ui.board.BoardThemePalette
 import ludo.app.ui.components.BotRobotIcon
@@ -49,6 +43,7 @@ import ludo.app.ui.components.PassAndPlayIcon
 import ludo.app.ui.components.PlayTriangleIcon
 import ludo.app.ui.components.SettingsGearIcon
 import ludo.app.ui.components.ThemedAppBackdrop
+import ludo.app.ui.components.rememberReduceMotion
 
 @Composable
 fun HomeScreen(
@@ -64,15 +59,7 @@ fun HomeScreen(
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val palette = remember(boardTheme) { BoardThemePalette.forTheme(boardTheme) }
-    val context = LocalContext.current
-    var reduceMotion by remember { mutableStateOf(false) }
-
-    LifecycleEventEffect(Lifecycle.Event.ON_START) {
-        val scale = runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        }.getOrDefault(1f)
-        reduceMotion = scale == 0f
-    }
+    val reduceMotion = rememberReduceMotion()
 
     LaunchedEffect(noticeMessage) {
         if (!noticeMessage.isNullOrBlank()) {
@@ -113,7 +100,7 @@ fun HomeScreen(
                             modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            HomeHeroCrest(width = 230.dp, height = 110.dp)
+                            HomeHeroCrest(width = 230.dp, height = 110.dp, reduceMotion = reduceMotion)
                             Text(
                                 text = "Ludo",
                                 style = MaterialTheme.typography.displayMedium.copy(
@@ -129,7 +116,7 @@ fun HomeScreen(
                                 color = palette.onBackdropTextPrimary,
                             )
                             Text(
-                                text = "Offline, fair dice, classic 4-arm board",
+                                text = "Roll. Race. Rule the Board.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 color = palette.onBackdropTextSecondary,
@@ -159,7 +146,7 @@ fun HomeScreen(
                                 color = Color.White,
                             )
                             Text(
-                                text = "2 to 4 players on one device",
+                                text = "Up to 4 players",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Color(0xFFDCFCE7),
                             )
@@ -179,13 +166,13 @@ fun HomeScreen(
                         BotRobotIcon(tint = Color.White, size = 30.dp, eyeCutoutColor = Color(0xFF0C4A6E))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Play vs Bots",
+                                text = "Play vs AI",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                             )
                             Text(
-                                text = "2 to 4 players • Easy, Medium, Hard",
+                                text = "Easy • Medium • Hard",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Color(0xFFE0F2FE),
                             )
@@ -216,7 +203,7 @@ fun HomeScreen(
                             )
                             Text(
                                 text = if (hasResumableSave) {
-                                    "Continue your saved match"
+                                    "Pick up where you left off"
                                 } else {
                                     "No active match saved"
                                 },
@@ -245,7 +232,7 @@ fun HomeScreen(
                                 color = palette.hudPrimaryText,
                             )
                             Text(
-                                text = "Sound, haptics, speed & board theme",
+                                text = "Themes, avatars, sound & speed",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = palette.hudSecondaryText,
                             )

@@ -37,21 +37,22 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ludo.app.model.AvatarStyle
 import ludo.app.model.BoardTheme
 import ludo.app.model.BotDifficulty
 import ludo.app.model.LudoColor
 import ludo.app.model.PlayerController
 import ludo.app.model.PlayerSetupConfig
 import ludo.app.ui.board.BoardThemePalette
-import ludo.app.ui.board.VectorPawnEmblem
 import ludo.app.ui.components.BackArrowIcon
-import ludo.app.ui.components.BotRobotIcon
 import ludo.app.ui.components.EditPencilIcon
 import ludo.app.ui.components.Game3DButton
 import ludo.app.ui.components.Game3DChoiceChip
 import ludo.app.ui.components.Game3DIconButton
 import ludo.app.ui.components.GamePanelCard
+import ludo.app.ui.components.LocalUiClickSound
 import ludo.app.ui.components.PlayTriangleIcon
+import ludo.app.ui.components.PlayerAvatarMedallion
 import ludo.app.ui.components.ThemedAppBackdrop
 
 private val DifficultyListSaver = listSaver<List<BotDifficulty>, String>(
@@ -65,8 +66,10 @@ fun VsBotsSetupScreen(
     onStartMatch: (List<PlayerSetupConfig>) -> Unit,
     modifier: Modifier = Modifier,
     boardTheme: BoardTheme = BoardTheme.ROYAL_COURTYARD,
+    avatarStyle: AvatarStyle = AvatarStyle.MASCOTS,
 ) {
     val palette = remember(boardTheme) { BoardThemePalette.forTheme(boardTheme) }
+    val playUiClick = LocalUiClickSound.current
     var totalPlayers by rememberSaveable { mutableIntStateOf(4) }
     var humanName by rememberSaveable { mutableStateOf("") }
     var humanColor by rememberSaveable { mutableStateOf(LudoColor.RED) }
@@ -103,7 +106,7 @@ fun VsBotsSetupScreen(
                         BackArrowIcon(tint = palette.hudPrimaryText, size = 20.dp)
                     }
                     Text(
-                        text = "Play vs Bots Setup",
+                        text = "Play vs AI Setup",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = palette.onBackdropTextPrimary,
@@ -130,10 +133,11 @@ fun VsBotsSetupScreen(
                                 )
                                 for (botIndex in 0 until (totalPlayers - 1)) {
                                     val diff = botDifficulties[botIndex]
+                                    val botColor = botColors[botIndex]
                                     add(
                                         PlayerSetupConfig(
-                                            name = "Bot ${botIndex + 1}",
-                                            color = botColors[botIndex],
+                                            name = botColor.displayName,
+                                            color = botColor,
                                             controller = PlayerController.Bot(diff),
                                         ),
                                     )
@@ -207,9 +211,16 @@ fun VsBotsSetupScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                VectorPawnEmblem(color = humanColor, sizeDp = 26)
+                                PlayerAvatarMedallion(
+                                    color = humanColor,
+                                    avatarStyle = avatarStyle,
+                                    size = 34.dp,
+                                )
                                 Surface(
-                                    onClick = { editingHumanName = true },
+                                    onClick = {
+                                        playUiClick()
+                                        editingHumanName = true
+                                    },
                                     shape = RoundedCornerShape(10.dp),
                                     color = humanColor.tintColor.copy(alpha = 0.65f),
                                     border = BorderStroke(1.dp, humanColor.fillColor.copy(alpha = 0.45f)),
@@ -278,21 +289,32 @@ fun VsBotsSetupScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    VectorPawnEmblem(color = botColor, sizeDp = 24)
-                                    BotRobotIcon(
-                                        tint = palette.hudPrimaryText,
-                                        size = 18.dp,
-                                        eyeCutoutColor = palette.hudSurfaceColor,
+                                    PlayerAvatarMedallion(
+                                        color = botColor,
+                                        avatarStyle = avatarStyle,
+                                        size = 32.dp,
                                     )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = botColor.fillColor.copy(alpha = 0.16f),
+                                    ) {
+                                        Text(
+                                            text = difficulty.shortLabel.uppercase(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = palette.hudPrimaryText,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
                                     Text(
-                                        text = "Bot ${botIndex + 1}",
+                                        text = botColor.displayName,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = palette.hudPrimaryText,
                                         modifier = Modifier.weight(1f),
                                     )
                                     Text(
-                                        text = botColor.displayName,
+                                        text = "AI",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = palette.hudSecondaryText,

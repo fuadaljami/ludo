@@ -50,19 +50,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ludo.app.model.AvatarStyle
 import ludo.app.model.BoardTheme
 import ludo.app.model.LudoColor
 import ludo.app.model.PlayerSetupConfig
 import ludo.app.ui.board.BoardThemePalette
 import ludo.app.ui.board.TokenMarkerSwatch
-import ludo.app.ui.board.VectorPawnEmblem
 import ludo.app.ui.components.BackArrowIcon
 import ludo.app.ui.components.EditPencilIcon
 import ludo.app.ui.components.Game3DButton
 import ludo.app.ui.components.Game3DChoiceChip
 import ludo.app.ui.components.Game3DIconButton
 import ludo.app.ui.components.GamePanelCard
+import ludo.app.ui.components.LocalUiClickSound
 import ludo.app.ui.components.PlayTriangleIcon
+import ludo.app.ui.components.PlayerAvatarMedallion
 import ludo.app.ui.components.ThemedAppBackdrop
 
 private val StringListSaver = listSaver<List<String>, String>(
@@ -81,8 +83,10 @@ fun PassAndPlaySetupScreen(
     onStartMatch: (List<PlayerSetupConfig>) -> Unit,
     modifier: Modifier = Modifier,
     boardTheme: BoardTheme = BoardTheme.ROYAL_COURTYARD,
+    avatarStyle: AvatarStyle = AvatarStyle.MASCOTS,
 ) {
     val palette = remember(boardTheme) { BoardThemePalette.forTheme(boardTheme) }
+    val playUiClick = LocalUiClickSound.current
     var playerCount by rememberSaveable { mutableIntStateOf(4) }
     var playerNames by rememberSaveable(stateSaver = StringListSaver) {
         mutableStateOf(listOf("", "", "", ""))
@@ -146,9 +150,10 @@ fun PassAndPlaySetupScreen(
                     Game3DButton(
                         onClick = {
                             val configs = List(playerCount) { seat ->
+                                val seatColor = playerColors[seat]
                                 PlayerSetupConfig(
-                                    name = playerNames[seat].trim().ifEmpty { "Player ${seat + 1}" },
-                                    color = playerColors[seat],
+                                    name = playerNames[seat].trim().ifEmpty { seatColor.displayName },
+                                    color = seatColor,
                                 )
                             }
                             onStartMatch(configs)
@@ -204,7 +209,7 @@ fun PassAndPlaySetupScreen(
 
                     for (seat in 0 until playerCount) {
                         val assignedColor = playerColors[seat]
-                        val displayName = playerNames[seat].trim().ifEmpty { "Player ${seat + 1}" }
+                        val displayName = playerNames[seat].trim().ifEmpty { assignedColor.displayName }
                         GamePanelCard(
                             palette = palette,
                             borderColor = assignedColor.fillColor,
@@ -221,9 +226,16 @@ fun PassAndPlaySetupScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    VectorPawnEmblem(color = assignedColor, sizeDp = 26)
+                                    PlayerAvatarMedallion(
+                                        color = assignedColor,
+                                        avatarStyle = avatarStyle,
+                                        size = 34.dp,
+                                    )
                                     Surface(
-                                        onClick = { editingSeat = seat },
+                                        onClick = {
+                                            playUiClick()
+                                            editingSeat = seat
+                                        },
                                         shape = RoundedCornerShape(10.dp),
                                         color = assignedColor.tintColor.copy(alpha = 0.65f),
                                         border = BorderStroke(1.dp, assignedColor.fillColor.copy(alpha = 0.45f)),
@@ -247,7 +259,7 @@ fun PassAndPlaySetupScreen(
                                         }
                                     }
                                     Text(
-                                        text = assignedColor.displayName,
+                                        text = "P${seat + 1}",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = palette.hudSecondaryText,
@@ -282,7 +294,7 @@ fun PassAndPlaySetupScreen(
         NameEditDialog(
             title = "Player ${seatToEdit + 1} Name",
             initialValue = playerNames[seatToEdit],
-            placeholder = "Player ${seatToEdit + 1}",
+            placeholder = playerColors[seatToEdit].displayName,
             onDismiss = { editingSeat = null },
             onConfirm = { newName ->
                 val copy = playerNames.toMutableList()
@@ -303,6 +315,7 @@ internal fun SetupColorSwatchButton(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(12.dp)
+    val playUiClick = LocalUiClickSound.current
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -315,7 +328,10 @@ internal fun SetupColorSwatchButton(
                 ),
                 shape = shape,
             )
-            .clickable(onClick = onClick)
+            .clickable {
+                playUiClick()
+                onClick()
+            }
             .semantics {
                 role = Role.RadioButton
                 contentDescription = contentDescriptionText

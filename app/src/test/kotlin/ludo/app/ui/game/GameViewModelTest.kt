@@ -25,6 +25,7 @@ import ludo.app.data.InMemorySettingsRepository
 import ludo.app.data.SaveLoadResult
 import ludo.app.model.AnimationSpeed
 import ludo.app.model.AppSettings
+import ludo.app.model.AvatarStyle
 import ludo.app.model.BoardTheme
 import ludo.app.model.BotDifficulty
 import ludo.app.model.LudoColor
@@ -649,9 +650,11 @@ class GameViewModelTest {
         runCurrent()
         assertEquals(PlayerReaction.CAPTURED_ATTACKER, vmCapture.uiState.value.reactions[0]?.reaction)
         assertEquals(PlayerReaction.CAPTURED_VICTIM, vmCapture.uiState.value.reactions[1]?.reaction)
+        assertNotNull(vmCapture.uiState.value.captureEffect)
         advanceUntilIdle()
+        assertNull(vmCapture.uiState.value.captureEffect)
 
-        // 3. Pawn reaches home (55 + 2 = 57) -> PAWN_HOME reaction + PAWN_HOME sound
+        // 3. Pawn reaches home (55 + 2 = 57) -> PAWN_HOME reaction + PAWN_HOME sound + homeFinishEffect
         val homeSave = AppSaveState.fromEngine(
             matchId = 21L,
             engineSave = SaveState(
@@ -687,8 +690,10 @@ class GameViewModelTest {
         advanceTimeBy(testTimings.stepHopMs * 2 + testTimings.finishCueMs / 2)
         runCurrent()
         assertEquals(PlayerReaction.PAWN_HOME, vmHome.uiState.value.reactions[0]?.reaction)
+        assertEquals(0, vmHome.uiState.value.homeFinishEffect?.arm)
         assertTrue(SoundEffect.PAWN_HOME in sounds.played)
         advanceUntilIdle()
+        assertNull(vmHome.uiState.value.homeFinishEffect)
     }
 
     @Test
@@ -798,5 +803,126 @@ class GameViewModelTest {
         assertTrue(AnimationTimings.Fast.diceRollMs in 240L..260L)
         assertTrue(AnimationTimings.Fast.botMoveDelayMs < AnimationTimings.Normal.botMoveDelayMs)
         assertTrue(AnimationTimings.Fast.botRollDelayMs < AnimationTimings.Normal.botRollDelayMs)
+    }
+
+    @Test
+    fun emojiReactions_pickDeterministicallyFromEventPairs_andBlankNamesDefaultToCourtColor() = runTest(mainDispatcher) {
+        class ScriptedRandom(private val values: List<Int>) : kotlin.random.Random() {
+            private var idx = 0
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextInt(until: Int): Int = values[idx++ % values.size] % until
+        }
+
+        val settingsRepo = InMemorySettingsRepository()
+        val blankNamedPlayers = listOf(
+            PlayerSetupConfig("", LudoColor.RED),
+            PlayerSetupConfig("", LudoColor.YELLOW),
+        )
+        val seedForSix = (1L..50L).first { SplitMix64Dice(it).nextRoll() == 6 }
+        val seedForThree = (1L..50L).first { SplitMix64Dice(it).nextRoll() == 3 }
+        val seedForTwo = (1L..50L).first { SplitMix64Dice(it).nextRoll() == 2 }
+
+        // Index sequence 0, 1, 0, 1 -> deterministic choice from each 2-emoji pair
+        val scriptedRng = ScriptedRandom(listOf(0, 1, 0, 1))
+        val vmSix = GameViewModel(
+            playerConfigs = blankNamedPlayers,
+            seedFactory = { seedForSix },
+            engineDispatcher = mainDispatcher,
+            normalTimings = testTimings,
+            fastTimings = testTimings,
+            reduceMotionTimings = testTimings,
+            settingsRepository = settingsRepo,
+            reactionRandom = scriptedRng,
+        )
+        assertEquals("Red", vmSix.uiState.value.players[0].name)
+        assertEquals("Gold", vmSix.uiState.value.players[1].name)
+
+        settingsRepo.setAvatarStyle(AvatarStyle.PORTRAITS)
+        advanceUntilIdle()
+        assertEquals(AvatarStyle.PORTRAITS, vmSix.uiState.value.avatarStyle)
+
+        vmSix.setAutoPlaySingleMove(false)
+        vmSix.rollDice()
+        advanceTimeBy(testTimings.diceRollMs + testTimings.diceSettleMs + 10L)
+        runCurrent()
+        assertEquals("🔥", vmSix.uiState.value.reactions[0]?.emoji)
+        advanceUntilIdle()
+
+        // Next reaction index = 1 -> CAPTURED_VICTIM gets "😡", then index = 0 -> CAPTURED_ATTACKER gets "😎"
+        val captureSave = AppSaveState.fromEngine(
+            matchId = 30L,
+            engineSave = SaveState(
+                arms = 4,
+                seatArms = intArrayOf(0, 2),
+                rules = RulesConfig(),
+                tokenSteps = intArrayOf(1, 0, 0, 0, 30, 0, 0, 0),
+                currentSeat = 0,
+                phase = GamePhase.AwaitingMove,
+                pendingRoll = 3,
+                consecutiveSixes = 0,
+                attemptsLeft = 1,
+                finishedSeats = intArrayOf(),
+                diceState = seedForThree,
+            ),
+            mode = MatchMode.PASS_AND_PLAY,
+            players = blankNamedPlayers,
+            botRngStates = listOf(null, null),
+            totalTurns = 4,
+            totalCaptures = 0,
+        )
+        val vmCapture = GameViewModel(
+            playerConfigs = blankNamedPlayers,
+            engineDispatcher = mainDispatcher,
+            normalTimings = testTimings,
+            fastTimings = testTimings,
+            reduceMotionTimings = testTimings,
+            reactionRandom = scriptedRng,
+            initialSave = captureSave,
+        )
+        vmCapture.setAutoPlaySingleMove(false)
+        vmCapture.playMove(Move(0))
+        advanceTimeBy(testTimings.stepHopMs * 3 + testTimings.captureMs / 2)
+        runCurrent()
+        assertEquals("😡", vmCapture.uiState.value.reactions[1]?.emoji)
+        assertEquals("😎", vmCapture.uiState.value.reactions[0]?.emoji)
+        advanceUntilIdle()
+
+        // Next reaction index = 1 -> PAWN_HOME gets "👑"
+        val homeSave = AppSaveState.fromEngine(
+            matchId = 31L,
+            engineSave = SaveState(
+                arms = 4,
+                seatArms = intArrayOf(0, 2),
+                rules = RulesConfig(),
+                tokenSteps = intArrayOf(55, 0, 0, 0, 10, 0, 0, 0),
+                currentSeat = 0,
+                phase = GamePhase.AwaitingMove,
+                pendingRoll = 2,
+                consecutiveSixes = 0,
+                attemptsLeft = 1,
+                finishedSeats = intArrayOf(),
+                diceState = seedForTwo,
+            ),
+            mode = MatchMode.PASS_AND_PLAY,
+            players = blankNamedPlayers,
+            botRngStates = listOf(null, null),
+            totalTurns = 8,
+            totalCaptures = 0,
+        )
+        val vmHome = GameViewModel(
+            playerConfigs = blankNamedPlayers,
+            engineDispatcher = mainDispatcher,
+            normalTimings = testTimings,
+            fastTimings = testTimings,
+            reduceMotionTimings = testTimings,
+            reactionRandom = scriptedRng,
+            initialSave = homeSave,
+        )
+        vmHome.setAutoPlaySingleMove(false)
+        vmHome.playMove(Move(0))
+        advanceTimeBy(testTimings.stepHopMs * 2 + testTimings.finishCueMs / 2)
+        runCurrent()
+        assertEquals("👑", vmHome.uiState.value.reactions[0]?.emoji)
+        advanceUntilIdle()
     }
 }

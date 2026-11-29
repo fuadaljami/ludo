@@ -127,6 +127,12 @@ enum class AnimationSpeed(val label: String) {
 }
 
 @Serializable
+enum class AvatarStyle(val displayName: String) {
+    MASCOTS("Cute Mascots"),
+    PORTRAITS("Human Portraits"),
+}
+
+@Serializable
 enum class BoardTheme(
     val displayName: String,
     val description: String,
@@ -151,4 +157,5 @@ data class AppSettings(
     val animationSpeed: AnimationSpeed = AnimationSpeed.NORMAL,
     val autoPlaySingleMove: Boolean = true,
     val boardTheme: BoardTheme = BoardTheme.ROYAL_COURTYARD,
+    val avatarStyle: AvatarStyle = AvatarStyle.MASCOTS,
 )

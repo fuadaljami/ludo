@@ -11,9 +11,17 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import androidx.datastore.core.okio.OkioStorage
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.PreferencesSerializer
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import ludo.app.model.AnimationSpeed
 import ludo.app.model.AppSettings
+import ludo.app.model.AvatarStyle
 import ludo.app.model.BoardTheme
+import okio.FileSystem
+import okio.Path.Companion.toPath
 import ludo.app.model.BotDifficulty
 import ludo.app.model.LudoColor
 import ludo.app.model.MatchMode
@@ -203,6 +211,7 @@ class DataStorePersistenceTest {
         repo1.setAnimationSpeed(AnimationSpeed.FAST)
         repo1.setAutoPlaySingleMove(false)
         repo1.setBoardTheme(BoardTheme.CLASSIC_VIBRANT)
+        repo1.setAvatarStyle(AvatarStyle.PORTRAITS)
 
         val updated = repo1.settings.first()
         assertEquals(
@@ -212,10 +221,18 @@ class DataStorePersistenceTest {
                 animationSpeed = AnimationSpeed.FAST,
                 autoPlaySingleMove = false,
                 boardTheme = BoardTheme.CLASSIC_VIBRANT,
+                avatarStyle = AvatarStyle.PORTRAITS,
             ),
             updated,
         )
         scope1.cancel()
+        advanceUntilIdle()
+
+        // Reload with a fresh DataStore instance -> AvatarStyle.PORTRAITS remains persisted
+        val scopeReload = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val repoReload = DataStoreSettingsRepository.create(produceFile = { file }, scope = scopeReload)
+        assertEquals(AvatarStyle.PORTRAITS, repoReload.settings.first().avatarStyle)
+        scopeReload.cancel()
         advanceUntilIdle()
 
         // Overwrite preferences proto file with corrupt garbage bytes -> ReplaceFileCorruptionHandler falls back to defaults silently
@@ -224,6 +241,29 @@ class DataStorePersistenceTest {
         val repo2 = DataStoreSettingsRepository.create(produceFile = { file }, scope = scope2)
         assertEquals(AppSettings(), repo2.settings.first())
         scope2.cancel()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun settingsDataStore_unknownAvatarStyle_fallsBackSafelyToMascots() = runTest {
+        val file = File(tempDir.root, "unknown_avatar_settings.preferences_pb")
+        val rawScope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val rawStore = PreferenceDataStoreFactory.create(
+            storage = OkioStorage(
+                fileSystem = FileSystem.SYSTEM,
+                serializer = PreferencesSerializer,
+                producePath = { file.absolutePath.toPath() },
+            ),
+            scope = rawScope,
+        )
+        rawStore.edit { it[stringPreferencesKey("avatar_style")] = "UNKNOWN_LEGACY_STYLE" }
+        rawScope.cancel()
+        advanceUntilIdle()
+
+        val repoScope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val repo = DataStoreSettingsRepository.create(produceFile = { file }, scope = repoScope)
+        assertEquals(AvatarStyle.MASCOTS, repo.settings.first().avatarStyle)
+        repoScope.cancel()
         advanceUntilIdle()
     }
 }

@@ -1,10 +1,10 @@
+import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.geom.Ellipse2D;
-import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -22,13 +22,28 @@ import javax.imageio.ImageIO;
  *
  * Generates:
  *  - 44.1 kHz 16-bit mono PCM WAV sound effects under `app/src/main/res/raw/` (`--wav`)
- *  - Legacy API 24-25 launcher PNGs under `app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/` (`--icons`)
+ *  - Adaptive foreground PNGs (`ic_launcher_foreground.png`) and legacy API 24-25 launcher PNGs
+ *    (`ic_launcher.png`, `ic_launcher_round.png`) from `art/app_icon_source.*` under
+ *    `app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/` (`--icons`)
  *
  * Run from repository root:
  *   java tools/GenerateAssets.java
  */
 public final class GenerateAssets {
     private static final int SAMPLE_RATE = 44_100;
+
+    // Fixed deterministic crop constants for art/app_icon_source.jpg (2048x2048).
+    // Crops inside the outer white corners and dark rounded frame (border ends at 104..132 / 1944..1945)
+    // and clips the rounded inner frame corners over seamless quadrant/track bleeds.
+    private static final int ICON_CROP_LEFT = 148;
+    private static final int ICON_CROP_TOP = 148;
+    private static final int ICON_CROP_SIZE = 1752;
+
+    // On the 108 dp adaptive foreground grid, placing the cropped 1752x1752 board inside [14..94] dp
+    // (80 dp core) keeps the focal "LUDO", crown, and die strictly inside the 66 dp inner safe zone
+    // ([21..87] dp), while extending past the 72 dp mask boundary to 108 dp seamlessly.
+    private static final double ADAPTIVE_CORE_INSET_DP = 14.0;
+    private static final double ADAPTIVE_GRID_DP = 108.0;
 
     public static void main(String[] args) throws IOException {
         boolean runWav = args.length == 0;
@@ -54,137 +69,137 @@ public final class GenerateAssets {
         writeWav(rawDir.resolve("capture.wav"), synthCapture());
         writeWav(rawDir.resolve("pawn_home.wav"), synthPawnHome());
         writeWav(rawDir.resolve("victory.wav"), synthVictory());
-        System.out.println("Generated 6 WAV assets in " + rawDir.toAbsolutePath());
+        writeWav(rawDir.resolve("ui_click.wav"), synthUiClick());
+        System.out.println("Generated 7 WAV assets in " + rawDir.toAbsolutePath());
     }
 
     private static void generateLauncherIcons(Path resDir) throws IOException {
+        BufferedImage source = loadIconSource();
+        BufferedImage croppedBoard = cropAndBleedBoard(source);
+
         String[] densities = {"mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"};
-        int[] sizes = {48, 72, 96, 144, 192};
+        int[] legacySizes = {48, 72, 96, 144, 192};
+        int[] adaptiveForegroundSizes = {108, 162, 216, 324, 432};
 
         for (int i = 0; i < densities.length; i++) {
             Path dir = resDir.resolve(densities[i]);
             Files.createDirectories(dir);
-            writeLauncherPng(dir.resolve("ic_launcher.png"), sizes[i], false);
-            writeLauncherPng(dir.resolve("ic_launcher_round.png"), sizes[i], true);
+            writeAdaptiveForegroundPng(dir.resolve("ic_launcher_foreground.png"), croppedBoard, adaptiveForegroundSizes[i]);
+            writeLegacyLauncherPng(dir.resolve("ic_launcher.png"), croppedBoard, legacySizes[i], false);
+            writeLegacyLauncherPng(dir.resolve("ic_launcher_round.png"), croppedBoard, legacySizes[i], true);
         }
-        System.out.println("Generated legacy launcher PNGs for mdpi..xxxhdpi in " + resDir.toAbsolutePath());
+        System.out.println("Generated adaptive foreground + legacy launcher PNGs for mdpi..xxxhdpi in " + resDir.toAbsolutePath());
     }
 
-    private static void writeLauncherPng(Path path, int size, boolean round) throws IOException {
+    private static BufferedImage loadIconSource() throws IOException {
+        String[] candidates = {"art/app_icon_source.jpg", "art/app_icon_source.jpeg", "art/app_icon_source.png"};
+        for (String rel : candidates) {
+            Path p = Paths.get(rel);
+            if (Files.isRegularFile(p)) {
+                BufferedImage loaded = ImageIO.read(p.toFile());
+                if (loaded != null) {
+                    return loaded;
+                }
+            }
+        }
+        throw new IOException("Missing art/app_icon_source.{jpg,jpeg,png}");
+    }
+
+    /**
+     * Crops strictly inside [ICON_CROP_LEFT, ICON_CROP_TOP, ICON_CROP_SIZE] and builds a
+     * full-bleed square canvas where outer border pixels extend seamlessly past 72 dp to 108 dp.
+     */
+    private static BufferedImage cropAndBleedBoard(BufferedImage source) {
+        int x0 = Math.max(0, Math.min(source.getWidth() - ICON_CROP_SIZE, ICON_CROP_LEFT));
+        int y0 = Math.max(0, Math.min(source.getHeight() - ICON_CROP_SIZE, ICON_CROP_TOP));
+        BufferedImage core = source.getSubimage(x0, y0, ICON_CROP_SIZE, ICON_CROP_SIZE);
+
+        double coreFrac = (ADAPTIVE_GRID_DP - 2.0 * ADAPTIVE_CORE_INSET_DP) / ADAPTIVE_GRID_DP;
+        int fullSize = (int) Math.round(ICON_CROP_SIZE / coreFrac);
+        int pad = (fullSize - ICON_CROP_SIZE) / 2;
+
+        BufferedImage fullBleed = new BufferedImage(fullSize, fullSize, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = fullBleed.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+
+        // Edge-clamp extend the 4 corner & 4 side strips from clean border-free samples
+        int s = ICON_CROP_SIZE;
+        // Fill 4 quadrant background colors seamlessly from clean interior yard samples
+        Color tlColor = new Color(core.getRGB((int) (s * 0.14), (int) (s * 0.14)));
+        Color trColor = new Color(core.getRGB((int) (s * 0.86), (int) (s * 0.14)));
+        Color blColor = new Color(core.getRGB((int) (s * 0.14), (int) (s * 0.86)));
+        Color brColor = new Color(core.getRGB((int) (s * 0.86), (int) (s * 0.86)));
+        int half = fullSize / 2;
+        g.setColor(tlColor);
+        g.fillRect(0, 0, half, half);
+        g.setColor(trColor);
+        g.fillRect(half, 0, fullSize - half, half);
+        g.setColor(blColor);
+        g.fillRect(0, half, half, fullSize - half);
+        g.setColor(brColor);
+        g.fillRect(half, half, fullSize - half, fullSize - half);
+
+        // Extend only the central track strips (38%..62%) outward so curved dark corners are never smeared
+        int t0 = (int) Math.round(s * 0.38);
+        int t1 = (int) Math.round(s * 0.62);
+        g.drawImage(core, pad + t0, 0, pad + t1, pad, t0, 2, t1, 3, null);
+        g.drawImage(core, pad + t0, pad + s, pad + t1, fullSize, t0, s - 3, t1, s - 2, null);
+        g.drawImage(core, 0, pad + t0, pad, pad + t1, 2, t0, 3, t1, null);
+        g.drawImage(core, pad + s, pad + t0, fullSize, pad + t1, s - 3, t0, s - 2, t1, null);
+
+        // Clip out the rounded dark frame corners of core so zero dark corner arcs remain
+        Shape oldClip = g.getClip();
+        double cornerArc = s * 0.23;
+        g.setClip(new RoundRectangle2D.Double(pad, pad, s, s, cornerArc, cornerArc));
+        g.drawImage(core, pad, pad, pad + s, pad + s, 0, 0, s, s, null);
+        g.setClip(oldClip);
+        g.dispose();
+        return fullBleed;
+    }
+
+    private static void writeAdaptiveForegroundPng(Path path, BufferedImage fullBleed, int size) throws IOException {
+        BufferedImage out = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = out.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.drawImage(fullBleed, 0, 0, size, size, null);
+        g.dispose();
+        ImageIO.write(out, "png", path.toFile());
+    }
+
+    private static void writeLegacyLauncherPng(Path path, BufferedImage fullBleed, int size, boolean round) throws IOException {
+        // Sample the central 78% of the full-bleed canvas so legacy icons fill their mask richly
+        int margin = (int) Math.round(fullBleed.getWidth() * 0.11);
+        int span = fullBleed.getWidth() - margin * 2;
+
         BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
 
-        double s = size / 108.0;
         double pad = size * 0.04;
         double maskSize = size - pad * 2.0;
-        Shape clip = round
+        Shape maskShape = round
             ? new Ellipse2D.Double(pad, pad, maskSize, maskSize)
             : new RoundRectangle2D.Double(pad, pad, maskSize, maskSize, size * 0.22, size * 0.22);
 
-        g.setClip(clip);
-
-        // Background
-        g.setColor(new Color(0x0E, 0x7C, 0x8A));
-        g.fillRect(0, 0, size, size);
-        g.setColor(new Color(0x14, 0x98, 0xA6));
-        g.fill(new Ellipse2D.Double((54 - 46) * s, (54 - 46) * s, 92 * s, 92 * s));
-
-        // Mini board card inside safe zone (scaled slightly larger for legacy non-cropped look)
-        double bx = 21 * s;
-        double by = 21 * s;
-        double bw = 66 * s;
-        double br = 9 * s;
-        g.setColor(new Color(0x07, 0x36, 0x3C, 72));
-        g.fill(new RoundRectangle2D.Double(bx, by + 2.5 * s, bw, bw, br, br));
-
-        g.setColor(new Color(0xFF, 0xFB, 0xF2));
-        g.fill(new RoundRectangle2D.Double(bx, by, bw, bw, br, br));
-        g.setColor(new Color(0x09, 0x4C, 0x54));
-        g.setStroke(new BasicStroke((float) (2.2 * s)));
-        g.draw(new RoundRectangle2D.Double(bx, by, bw, bw, br, br));
-
-        // 4 corner yards
-        double m = 24 * s;
-        double yw = 21 * s;
-        double gap = 18 * s;
-        Color green = new Color(0x00, 0x9E, 0x73);
-        Color gold = new Color(0xE6, 0x9F, 0x00);
-        Color red = new Color(0xD5, 0x5E, 0x00);
-        Color blue = new Color(0x00, 0x72, 0xB2);
-
-        g.setColor(green);
-        g.fill(new RoundRectangle2D.Double(m, m, yw, yw, 5 * s, 5 * s));
-        g.setColor(gold);
-        g.fill(new RoundRectangle2D.Double(m + yw + gap, m, yw, yw, 5 * s, 5 * s));
-        g.setColor(red);
-        g.fill(new RoundRectangle2D.Double(m, m + yw + gap, yw, yw, 5 * s, 5 * s));
-        g.setColor(blue);
-        g.fill(new RoundRectangle2D.Double(m + yw + gap, m + yw + gap, yw, yw, 5 * s, 5 * s));
-
-        // Inner yard circles
-        g.setColor(new Color(0xFF, 0xFB, 0xF2));
-        double dotR = 5.2 * s;
-        double[][] yardCenters = {
-            {m + yw * 0.5, m + yw * 0.5},
-            {m + yw + gap + yw * 0.5, m + yw * 0.5},
-            {m + yw * 0.5, m + yw + gap + yw * 0.5},
-            {m + yw + gap + yw * 0.5, m + yw + gap + yw * 0.5}
-        };
-        for (double[] yc : yardCenters) {
-            g.fill(new Ellipse2D.Double(yc[0] - dotR, yc[1] - dotR, dotR * 2, dotR * 2));
-        }
-
-        // Home columns
-        g.setColor(green);
-        g.fillRect((int) Math.round(25 * s), (int) Math.round(50.5 * s), (int) Math.round(20 * s), (int) Math.round(7 * s));
-        g.setColor(gold);
-        g.fillRect((int) Math.round(50.5 * s), (int) Math.round(25 * s), (int) Math.round(7 * s), (int) Math.round(20 * s));
-        g.setColor(blue);
-        g.fillRect((int) Math.round(63 * s), (int) Math.round(50.5 * s), (int) Math.round(20 * s), (int) Math.round(7 * s));
-        g.setColor(red);
-        g.fillRect((int) Math.round(50.5 * s), (int) Math.round(63 * s), (int) Math.round(7 * s), (int) Math.round(20 * s));
-
-        // Center finish triangles
-        double c0 = 45 * s;
-        double c1 = 63 * s;
-        double mid = 54 * s;
-        drawTri(g, green, c0, c0, mid, mid, c0, c1, s);
-        drawTri(g, gold, c0, c0, c1, c0, mid, mid, s);
-        drawTri(g, blue, c1, c0, c1, c1, mid, mid, s);
-        drawTri(g, red, c0, c1, mid, mid, c1, c1, s);
-
-        // Center white pawn head badge
-        double cr = 5.2 * s;
+        // Render anti-aliased alpha mask first, then composite the artwork with SrcIn for crisp edges
         g.setColor(Color.WHITE);
-        g.fill(new Ellipse2D.Double(mid - cr, mid - cr, cr * 2, cr * 2));
-        g.setColor(new Color(0x14, 0x18, 0x1F));
-        g.setStroke(new BasicStroke((float) (1.4 * s)));
-        g.draw(new Ellipse2D.Double(mid - cr, mid - cr, cr * 2, cr * 2));
+        g.fill(maskShape);
+        g.setComposite(AlphaComposite.SrcIn);
+        g.drawImage(fullBleed, 0, 0, size, size, margin, margin, margin + span, margin + span, null);
+
+        // Subtle crisp dark outer rim inside mask
+        g.setComposite(AlphaComposite.SrcOver);
+        g.setColor(new Color(0x0D, 0x15, 0x28, 190));
+        g.setStroke(new BasicStroke(Math.max(1.2f, size * 0.025f)));
+        g.draw(maskShape);
 
         g.dispose();
         ImageIO.write(img, "png", path.toFile());
-    }
-
-    private static void drawTri(
-        Graphics2D g,
-        Color fill,
-        double x1, double y1,
-        double x2, double y2,
-        double x3, double y3,
-        double s
-    ) {
-        Path2D p = new Path2D.Double();
-        p.moveTo(x1, y1);
-        p.lineTo(x2, y2);
-        p.lineTo(x3, y3);
-        p.closePath();
-        g.setColor(fill);
-        g.fill(p);
-        g.setColor(Color.WHITE);
-        g.setStroke(new BasicStroke((float) (1.2 * s)));
-        g.draw(p);
     }
 
     private static double[] synthDiceRattle() {
@@ -290,6 +305,26 @@ public final class GenerateAssets {
         }
         applyFadeOut(buf, 0.040);
         return normalize(buf, 0.84);
+    }
+
+    private static double[] synthUiClick() {
+        // Short, warm, subtle wooden tap/pop (~40 ms) at gentle volume so rapid menu taps feel crisp
+        double durationSec = 0.040;
+        int n = (int) (SAMPLE_RATE * durationSec);
+        double[] buf = new double[n];
+        double phase = 0.0;
+        for (int i = 0; i < n; i++) {
+            double t = i / (double) SAMPLE_RATE;
+            double progress = i / (double) n;
+            double freq = 660.0 - 160.0 * progress;
+            phase += 2.0 * Math.PI * freq / SAMPLE_RATE;
+            double attack = Math.min(1.0, t / 0.0018);
+            double woodBody = Math.sin(2.0 * Math.PI * 290.0 * t) * Math.exp(-t * 145.0) * 0.58;
+            double pop = (Math.sin(phase) * 0.65 + Math.sin(phase * 2.0) * 0.14) * Math.exp(-t * 110.0);
+            buf[i] = (woodBody + pop) * attack;
+        }
+        applyFadeOut(buf, 0.008);
+        return normalize(buf, 0.36);
     }
 
     private static double[] synthVictory() {

@@ -3,6 +3,32 @@ package ludo.app.ui.board
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import ludo.app.model.BoardTheme
+import ludo.app.model.LudoColor
+
+@Immutable
+data class ActiveTurnBannerColors(
+    val backgroundColor: Color,
+    val borderColor: Color,
+    val contentColor: Color,
+    val turnPillBackgroundColor: Color,
+    val turnPillTextColor: Color,
+)
+
+@Immutable
+data class ThemedSwitchPalette(
+    val checkedThumbColor: Color,
+    val checkedTrackColor: Color,
+    val checkedBorderColor: Color,
+    val uncheckedThumbColor: Color,
+    val uncheckedTrackColor: Color,
+    val uncheckedBorderColor: Color,
+    val disabledCheckedThumbColor: Color,
+    val disabledCheckedTrackColor: Color,
+    val disabledCheckedBorderColor: Color,
+    val disabledUncheckedThumbColor: Color,
+    val disabledUncheckedTrackColor: Color,
+    val disabledUncheckedBorderColor: Color,
+)
 
 /**
  * Immutable visual palette driving the 2.5D vector board, full-bleed themed backdrops,
@@ -206,5 +232,59 @@ data class BoardThemePalette(
             BoardTheme.CLASSIC_VIBRANT -> ClassicVibrant
             BoardTheme.GOLDEN_PARLOR -> GoldenParlor
         }
+
+        fun switchPaletteFor(theme: BoardTheme): ThemedSwitchPalette {
+            val (checkedTrack, checkedBorder) = when (theme) {
+                BoardTheme.CLASSIC_VIBRANT -> Color(0xFF15803D) to Color(0xFF0F592B)
+                BoardTheme.ROYAL_COURTYARD -> Color(0xFF0F766E) to Color(0xFF0A524C)
+                BoardTheme.GOLDEN_PARLOR -> Color(0xFFB45309) to Color(0xFF7D3A06)
+            }
+            return ThemedSwitchPalette(
+                checkedThumbColor = Color(0xFFFFFFFF),
+                checkedTrackColor = checkedTrack,
+                checkedBorderColor = checkedBorder,
+                uncheckedThumbColor = Color(0xFF334155),
+                uncheckedTrackColor = Color(0xFFE2E8F0),
+                uncheckedBorderColor = Color(0xFF475569),
+                disabledCheckedThumbColor = Color(0xFFF8FAFC),
+                disabledCheckedTrackColor = Color(0xFF475569),
+                disabledCheckedBorderColor = Color(0xFF334155),
+                disabledUncheckedThumbColor = Color(0xFF475569),
+                disabledUncheckedTrackColor = Color(0xFFCBD5E1),
+                disabledUncheckedBorderColor = Color(0xFF64748B),
+            )
+        }
+
+        fun activeTurnBannerColors(color: LudoColor, theme: BoardTheme): ActiveTurnBannerColors =
+            when (color) {
+                LudoColor.RED -> ActiveTurnBannerColors(
+                    backgroundColor = Color(0xFFB83E00),
+                    borderColor = Color(0xFF7A2600),
+                    contentColor = Color(0xFFFFFFFF),
+                    turnPillBackgroundColor = Color(0xFFFCE6D6),
+                    turnPillTextColor = Color(0xFF1A1C1E),
+                )
+                LudoColor.GREEN -> ActiveTurnBannerColors(
+                    backgroundColor = Color(0xFF007A59),
+                    borderColor = Color(0xFF004F3A),
+                    contentColor = Color(0xFFFFFFFF),
+                    turnPillBackgroundColor = Color(0xFFD8F4EC),
+                    turnPillTextColor = Color(0xFF1A1C1E),
+                )
+                LudoColor.YELLOW -> ActiveTurnBannerColors(
+                    backgroundColor = Color(0xFFE69F00),
+                    borderColor = Color(0xFF8C5A00),
+                    contentColor = Color(0xFF1F1600),
+                    turnPillBackgroundColor = Color(0xFFFCF0D2),
+                    turnPillTextColor = Color(0xFF1F1600),
+                )
+                LudoColor.BLUE -> ActiveTurnBannerColors(
+                    backgroundColor = Color(0xFF006AA6),
+                    borderColor = Color(0xFF00456E),
+                    contentColor = Color(0xFFFFFFFF),
+                    turnPillBackgroundColor = Color(0xFFD6EBF7),
+                    turnPillTextColor = Color(0xFF1A1C1E),
+                )
+            }
     }
 }

@@ -33,10 +33,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ludo.app.model.AvatarStyle
 import ludo.app.model.LudoColor
 import ludo.app.model.PlayerController
 import ludo.app.model.PlayerUiInfo
 import ludo.app.model.TokenMarker
+import ludo.app.ui.components.PlayerAvatarMedallion
 
 /**
  * Small color-blind-safe token swatch showing both [LudoColor.fillColor] and [LudoColor.marker].
@@ -443,10 +446,9 @@ fun PhysicalDiceFaceCanvas(
             else -> listOf(Offset(midX, midY))
         }
 
-        val alpha = if (value == null) 0.28f else 1f
         for (pip in pips) {
             drawCircle(
-                color = pipColor.copy(alpha = alpha),
+                color = pipColor,
                 radius = pipRadius,
                 center = pip,
             )
@@ -466,6 +468,7 @@ fun DiceControlButton(
     playerName: String,
     onRoll: () -> Unit,
     modifier: Modifier = Modifier,
+    palette: BoardThemePalette = BoardThemePalette.RoyalCourtyard,
 ) {
     val label = when {
         isRolling -> "Rolling dice for $playerName"
@@ -483,12 +486,12 @@ fun DiceControlButton(
                 role = Role.Button
             },
         shape = RoundedCornerShape(18.dp),
-        color = if (enabled) activeColor.tintColor else MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = if (enabled) activeColor.tintColor else palette.hudSurfaceColor,
         border = BorderStroke(
-            width = if (enabled) 2.5.dp else 1.dp,
-            color = if (enabled) activeColor.fillColor else MaterialTheme.colorScheme.outlineVariant,
+            width = if (enabled) 2.5.dp else 1.2.dp,
+            color = if (enabled) activeColor.fillColor else palette.hudSurfaceBorderColor,
         ),
-        shadowElevation = if (enabled) 4.dp else 0.dp,
+        shadowElevation = if (enabled) 4.dp else 1.dp,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -497,9 +500,10 @@ fun DiceControlButton(
         ) {
             PhysicalDiceFaceCanvas(
                 value = value,
-                faceColor = Color.White,
-                borderColor = if (enabled) Color(0xFF1E293B) else MaterialTheme.colorScheme.outline,
-                pipColor = Color(0xFF111827),
+                faceColor = palette.dieFaceBackground,
+                borderColor = if (enabled) palette.dieBorderColor else palette.hudSecondaryText,
+                pipColor = palette.diePipColor,
+                lipColor = palette.dieLipColor,
                 modifier = Modifier.size(40.dp),
             )
             Text(
@@ -511,14 +515,15 @@ fun DiceControlButton(
                 },
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = if (enabled) Color(0xFF1B1B1F) else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (enabled) Color(0xFF1B1B1F) else palette.hudSecondaryText,
             )
         }
     }
 }
 
 /**
- * Compact HUD chip showing a player's color/marker, name, finished count, and active turn ring.
+ * Warm cream 2.5D HUD chip showing a player's avatar medallion, leader crown, AI badge,
+ * name, finished count, and active turn ring.
  */
 @Composable
 fun PlayerHudChip(
@@ -527,45 +532,75 @@ fun PlayerHudChip(
     isCurrentTurn: Boolean,
     rank: Int?,
     modifier: Modifier = Modifier,
+    palette: BoardThemePalette = BoardThemePalette.RoyalCourtyard,
+    avatarStyle: AvatarStyle = AvatarStyle.MASCOTS,
+    isLeader: Boolean = false,
 ) {
-    val containerColor = if (isCurrentTurn) player.color.tintColor else MaterialTheme.colorScheme.surfaceContainerLow
-    val titleColor = if (isCurrentTurn) Color(0xFF1B1B1F) else MaterialTheme.colorScheme.onSurface
-    val subtitleColor = if (isCurrentTurn) Color(0xFF474A52) else MaterialTheme.colorScheme.onSurfaceVariant
+    val containerColor = if (isCurrentTurn) player.color.tintColor else palette.hudSurfaceColor
+    val titleColor = if (isCurrentTurn) Color(0xFF1B1B1F) else palette.hudPrimaryText
+    val subtitleColor = if (isCurrentTurn) Color(0xFF474A52) else palette.hudSecondaryText
 
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = containerColor,
         contentColor = titleColor,
         border = BorderStroke(
-            width = if (isCurrentTurn) 2.dp else 1.dp,
-            color = if (isCurrentTurn) player.color.fillColor else MaterialTheme.colorScheme.outlineVariant,
+            width = if (isCurrentTurn) 2.2.dp else 1.4.dp,
+            color = if (isCurrentTurn) player.color.fillColor else palette.hudSurfaceBorderColor,
         ),
+        shadowElevation = if (isCurrentTurn) 4.dp else 2.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            TokenMarkerSwatch(color = player.color, sizeDp = 18)
-            Column {
-                Text(
-                    text = player.name,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isCurrentTurn) FontWeight.Bold else FontWeight.Medium,
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            PlayerAvatarMedallion(
+                color = player.color,
+                avatarStyle = avatarStyle,
+                size = 28.dp,
+                showLeaderCrown = isLeader,
+            )
+            Column(modifier = Modifier.weight(1f, fill = false)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = player.name,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isCurrentTurn) FontWeight.Bold else FontWeight.SemiBold,
+                        color = titleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (player.controller is PlayerController.Bot) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = player.color.fillColor.copy(alpha = 0.16f),
+                        ) {
+                            Text(
+                                text = player.controller.difficulty.shortLabel.uppercase(),
+                                fontSize = 8.sp,
+                                lineHeight = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = titleColor,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                }
                 val statusText = when {
                     rank != null -> "Rank #$rank"
-                    player.controller is PlayerController.Bot -> "${player.controller.difficulty.shortLabel} • $finishedCount/4"
                     else -> "$finishedCount/4 home"
                 }
                 Text(
                     text = statusText,
                     style = MaterialTheme.typography.labelSmall,
                     color = subtitleColor,
+                    maxLines = 1,
                 )
             }
         }

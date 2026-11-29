@@ -3,6 +3,7 @@ package ludo.app.ui.board
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -39,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -81,16 +83,18 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import ludo.app.model.AvatarStyle
 import ludo.app.model.BoardTheme
 import ludo.app.model.LudoColor
 import ludo.app.model.PlayerController
 import ludo.app.model.PlayerUiInfo
 import ludo.app.model.possessiveTurnLabel
-import ludo.app.ui.components.BotRobotIcon
-import ludo.app.ui.components.HumanAvatarIcon
-import ludo.app.ui.components.VectorReactionIcon
+import ludo.app.ui.components.EmojiSpeechBubble
+import ludo.app.ui.components.PlayerAvatarMedallion
+import ludo.app.ui.components.rememberReduceMotion
 import ludo.app.ui.game.CaptureEffectUi
 import ludo.app.ui.game.GameUiState
+import ludo.app.ui.game.HomeFinishEffectUi
 import ludo.app.ui.game.PlayerReaction
 import ludo.app.ui.game.PlayerReactionUi
 import ludo.engine.BoardSpec
@@ -193,7 +197,10 @@ fun LudoBoard(
         )
     }
 
-    val pulseState: State<Float> = if (uiState.canSelectToken && legalTokenSet.isNotEmpty() && !uiState.reduceMotion) {
+    val dynamicReduceMotion = rememberReduceMotion()
+    val effectiveReduceMotion = uiState.reduceMotion || dynamicReduceMotion
+
+    val pulseState: State<Float> = if (uiState.canSelectToken && legalTokenSet.isNotEmpty() && !effectiveReduceMotion) {
         val transition = rememberInfiniteTransition(label = "legal_token_pulse")
         transition.animateFloat(
             initialValue = 0f,
@@ -208,10 +215,55 @@ fun LudoBoard(
         remember { mutableFloatStateOf(0.5f) }
     }
 
+    val idleBouncePhase: State<Float> = if (uiState.canSelectToken && legalTokenSet.isNotEmpty() && !effectiveReduceMotion) {
+        val transition = rememberInfiniteTransition(label = "legal_pawn_idle_bounce")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "idle_bounce_phase",
+        )
+    } else {
+        remember { mutableFloatStateOf(0f) }
+    }
+
+    val captureAnim = remember { Animatable(0f) }
+    LaunchedEffect(uiState.captureEffect?.id, effectiveReduceMotion) {
+        if (uiState.captureEffect != null) {
+            if (effectiveReduceMotion) {
+                captureAnim.snapTo(1f)
+            } else {
+                captureAnim.snapTo(0f)
+                captureAnim.animateTo(1f, animationSpec = tween(durationMillis = 320, easing = LinearEasing))
+            }
+        } else {
+            captureAnim.snapTo(0f)
+        }
+    }
+
+    val homeFinishAnim = remember { Animatable(0f) }
+    LaunchedEffect(uiState.homeFinishEffect?.id, effectiveReduceMotion) {
+        if (uiState.homeFinishEffect != null) {
+            if (effectiveReduceMotion) {
+                homeFinishAnim.snapTo(1f)
+            } else {
+                homeFinishAnim.snapTo(0f)
+                homeFinishAnim.animateTo(1f, animationSpec = tween(durationMillis = 500, easing = LinearEasing))
+            }
+        } else {
+            homeFinishAnim.snapTo(0f)
+        }
+    }
+
     val reusablePath = remember { Path() }
     val pawnHeadPath = remember { Path() }
     val pawnBasePath = remember { Path() }
     val boardSizeDp = with(density) { boardSizePx.toDp() }
+    val shakeMaxPx = with(density) { 3.5.dp.toPx() }
+    val idleBobMaxPx = with(density) { 3.5.dp.toPx() }
 
     val boardDescription = remember(uiState.activePlayer, uiState.snapshot, legalTokenSet) {
         val turnLead = possessiveTurnLabel(uiState.activePlayer.name)
@@ -313,7 +365,6 @@ fun LudoBoard(
     Box(
         modifier = modifier
             .size(boardSizeDp)
-            .then(boardSlabModifier)
             .semantics {
                 contentDescription = boardDescription
                 if (accessibilityActions.isNotEmpty()) {
@@ -331,28 +382,59 @@ fun LudoBoard(
                 }
             },
     ) {
-        Box(modifier = Modifier.fillMaxSize().then(staticBoardModifier))
+        // Draw-phase micro-shake applied only to visual board container so tap coordinates never drift
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val t = captureAnim.value
+                    if (!effectiveReduceMotion && uiState.captureEffect != null && t in 0.001f..0.38f) {
+                        val damp = 1f - (t / 0.38f)
+                        translationX = shakeMaxPx * damp * sin(t * 95f)
+                        translationY = shakeMaxPx * 0.65f * damp * cos(t * 110f)
+                    }
+                }
+                .then(boardSlabModifier),
+        ) {
+            Box(modifier = Modifier.fillMaxSize().then(staticBoardModifier))
 
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val pulse = pulseState.value
-            drawCaptureBurst(
-                geometry = geometry,
-                palette = palette,
-                captureEffect = uiState.captureEffect,
-                players = uiState.players,
-            )
-            drawPawnTokens(
-                tokens = renderedTokens,
-                players = uiState.players,
-                palette = palette,
-                activeHopToken = uiState.activeHop?.token,
-                showLegalPulse = uiState.canSelectToken,
-                reduceMotion = uiState.reduceMotion,
-                pulseProgress = pulse,
-                markerPath = reusablePath,
-                headPath = pawnHeadPath,
-                basePath = pawnBasePath,
-            )
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val pulse = pulseState.value
+                val idleBob = if (uiState.canSelectToken && !effectiveReduceMotion) {
+                    ((1f - cos(idleBouncePhase.value)) * 0.5f) * idleBobMaxPx
+                } else {
+                    0f
+                }
+                drawCaptureBurst(
+                    geometry = geometry,
+                    palette = palette,
+                    captureEffect = uiState.captureEffect,
+                    players = uiState.players,
+                    progress = captureAnim.value,
+                    reduceMotion = effectiveReduceMotion,
+                    path = reusablePath,
+                )
+                drawHomeFinishSparkles(
+                    geometry = geometry,
+                    homeFinishEffect = uiState.homeFinishEffect,
+                    progress = homeFinishAnim.value,
+                    reduceMotion = effectiveReduceMotion,
+                    path = reusablePath,
+                )
+                drawPawnTokens(
+                    tokens = renderedTokens,
+                    players = uiState.players,
+                    palette = palette,
+                    activeHopToken = uiState.activeHop?.token,
+                    showLegalPulse = uiState.canSelectToken,
+                    reduceMotion = effectiveReduceMotion,
+                    pulseProgress = pulse,
+                    idleBobOffsetPx = idleBob,
+                    markerPath = reusablePath,
+                    headPath = pawnHeadPath,
+                    basePath = pawnBasePath,
+                )
+            }
         }
 
         if (useInYardHud) {
@@ -366,6 +448,8 @@ fun LudoBoard(
                         player = player,
                         hudRect = hudRect,
                         palette = palette,
+                        avatarStyle = uiState.avatarStyle,
+                        isLeader = uiState.leaderSeat == player.seat,
                         isCurrentTurn = isCurrentTurn,
                         finishedCount = uiState.snapshot.perSeatFinishedCounts[player.seat],
                         rank = rank,
@@ -373,7 +457,7 @@ fun LudoBoard(
                         isRollingDice = uiState.isRollingDice,
                         canRoll = uiState.canRoll && isCurrentTurn,
                         isBotThinking = uiState.isBotThinking && isCurrentTurn,
-                        reduceMotion = uiState.reduceMotion,
+                        reduceMotion = effectiveReduceMotion,
                         phase = uiState.snapshot.phase,
                         onRoll = onRoll,
                     )
@@ -381,7 +465,7 @@ fun LudoBoard(
             }
         }
 
-        // Animated pure-vector reaction popups anchored cleanly near each yard HUD
+        // Animated comic-style pure-vector reaction popups anchored near each player's avatar
         uiState.players.forEach { player ->
             val hudRect = geometry.yardHudBounds(player.arm)
             val reactionUi = uiState.reactions[player.seat]
@@ -389,7 +473,7 @@ fun LudoBoard(
                 InYardReactionOverlay(
                     hudRect = hudRect,
                     reactionUi = reactionUi,
-                    reduceMotion = uiState.reduceMotion,
+                    reduceMotion = effectiveReduceMotion,
                 )
             }
         }
@@ -414,6 +498,8 @@ private fun InYardPlayerHud(
     player: PlayerUiInfo,
     hudRect: Rect,
     palette: BoardThemePalette,
+    avatarStyle: AvatarStyle,
+    isLeader: Boolean,
     isCurrentTurn: Boolean,
     finishedCount: Int,
     rank: Int?,
@@ -448,7 +534,7 @@ private fun InYardPlayerHud(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 5.dp, vertical = 4.dp),
+                .padding(horizontal = 5.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -460,12 +546,13 @@ private fun InYardPlayerHud(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    PlayerAvatarMedallion(
+                        color = player.color,
+                        avatarStyle = avatarStyle,
+                        size = 21.dp,
+                        showLeaderCrown = isLeader,
+                    )
                     if (player.controller is PlayerController.Bot) {
-                        BotRobotIcon(
-                            tint = player.color.fillColor,
-                            size = 14.dp,
-                            eyeCutoutColor = cardColor,
-                        )
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = player.color.fillColor.copy(alpha = 0.16f),
@@ -479,11 +566,6 @@ private fun InYardPlayerHud(
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                             )
                         }
-                    } else {
-                        HumanAvatarIcon(
-                            tint = player.color.fillColor,
-                            size = 14.dp,
-                        )
                     }
                 }
                 Text(
@@ -559,9 +641,10 @@ private fun InYardReactionOverlay(
     reduceMotion: Boolean,
 ) {
     val density = LocalDensity.current
-    val badgeSizePx = with(density) { 30.dp.roundToPx() }
-    val xPx = (hudRect.right - badgeSizePx * 0.85f).roundToInt()
-    val yPx = (hudRect.top - badgeSizePx * 0.36f).roundToInt()
+    val badgeSize = 44.dp
+    val badgeSizePx = with(density) { badgeSize.roundToPx() }
+    val xPx = (hudRect.left + with(density) { 4.dp.toPx() }).roundToInt()
+    val yPx = (hudRect.top - badgeSizePx * 0.64f).roundToInt()
 
     Box(
         modifier = Modifier.offset { IntOffset(xPx, yPx) },
@@ -571,12 +654,16 @@ private fun InYardReactionOverlay(
             enter = if (reduceMotion) {
                 EnterTransition.None
             } else {
-                scaleIn(animationSpec = spring(dampingRatio = 0.55f, stiffness = 450f)) + fadeIn(tween(120))
+                // Snappy spring pop-in with overshoot (0 -> ~1.18 -> 1.0)
+                scaleIn(
+                    initialScale = 0f,
+                    animationSpec = spring(dampingRatio = 0.42f, stiffness = 520f),
+                ) + fadeIn(tween(110))
             },
             exit = if (reduceMotion) {
                 ExitTransition.None
             } else {
-                scaleOut(tween(150)) + fadeOut(tween(150))
+                scaleOut(tween(180)) + fadeOut(tween(180))
             },
         ) {
             if (reactionUi != null) {
@@ -586,19 +673,11 @@ private fun InYardReactionOverlay(
                     PlayerReaction.PAWN_HOME -> "Reached home!"
                     PlayerReaction.ROLLED_SIX -> "Rolled a 6!"
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = Color.White,
-                    border = BorderStroke(1.5.dp, Color(0xFF1E293B)),
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.semantics { contentDescription = reactionLabel },
-                ) {
-                    VectorReactionIcon(
-                        reaction = reactionUi.reaction,
-                        size = 28.dp,
-                        modifier = Modifier.padding(2.dp),
-                    )
-                }
+                EmojiSpeechBubble(
+                    emoji = reactionUi.emoji,
+                    contentDescriptionText = "$reactionLabel ${reactionUi.emoji}",
+                    size = badgeSize,
+                )
             }
         }
     }
@@ -1165,26 +1244,104 @@ private fun DrawScope.drawCaptureBurst(
     palette: BoardThemePalette,
     captureEffect: CaptureEffectUi?,
     players: List<PlayerUiInfo>,
+    progress: Float,
+    reduceMotion: Boolean,
+    path: Path,
 ) {
     if (captureEffect == null) return
     val center = geometry.loopSquareCenter(captureEffect.absSquare)
     val victimColor = players.getOrNull(captureEffect.victimSeat)?.color?.fillColor ?: palette.legalHighlightGlow
+    val cell = geometry.cellSizePx
+    val t = if (reduceMotion) 0.5f else progress.coerceIn(0f, 1f)
+    val fade = if (reduceMotion) 0.85f else (1f - t * 0.85f).coerceIn(0f, 1f)
+
+    // Expanding shockwave ring derived strictly from geometry.loopSquareCenter
+    val shockRadius = cell * (0.38f + 0.82f * t)
     drawCircle(
-        color = victimColor.copy(alpha = 0.34f),
-        radius = geometry.cellSizePx * 0.72f,
+        color = victimColor.copy(alpha = 0.26f * fade),
+        radius = shockRadius,
         center = center,
     )
     drawCircle(
-        color = palette.legalHighlightGlow,
-        radius = geometry.cellSizePx * 0.56f,
+        color = palette.legalHighlightGlow.copy(alpha = fade),
+        radius = shockRadius,
         center = center,
-        style = Stroke(width = 4f),
+        style = Stroke(width = (cell * 0.11f * fade).coerceAtLeast(2.2f)),
     )
+
+    // Comic starburst polygon
+    val starOuter = cell * (0.34f + 0.36f * sin(t * PI.toFloat()))
+    val starInner = starOuter * 0.48f
+    path.rewind()
+    for (i in 0 until 16) {
+        val rad = if (i % 2 == 0) starOuter else starInner
+        val angle = (-PI / 2.0 + i * (PI / 8.0) + (if (reduceMotion) 0.0 else t * 0.6)).toFloat()
+        val px = center.x + cos(angle) * rad
+        val py = center.y + sin(angle) * rad
+        if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+    }
+    path.close()
+    drawPath(path = path, color = Color(0xFFFBBF24).copy(alpha = 0.85f * fade))
+    drawPath(
+        path = path,
+        color = Color(0xFF14181F).copy(alpha = fade),
+        style = Stroke(width = 2.2f, join = StrokeJoin.Round),
+    )
+}
+
+private fun DrawScope.drawHomeFinishSparkles(
+    geometry: BoardGeometry,
+    homeFinishEffect: HomeFinishEffectUi?,
+    progress: Float,
+    reduceMotion: Boolean,
+    path: Path,
+) {
+    if (homeFinishEffect == null) return
+    val centerPts = geometry.centerPolygon()
+    if (centerPts.isEmpty()) return
+    val cx = centerPts.sumOf { it.x.toDouble() }.toFloat() / centerPts.size
+    val cy = centerPts.sumOf { it.y.toDouble() }.toFloat() / centerPts.size
+    val center = Offset(cx, cy)
+    val cell = geometry.cellSizePx
+
+    if (reduceMotion) {
+        drawCircle(
+            color = Color(0xFFFDE047).copy(alpha = 0.85f),
+            radius = cell * 0.62f,
+            center = center,
+            style = Stroke(width = 3.2f),
+        )
+        return
+    }
+
+    val t = progress.coerceIn(0f, 1f)
+    val fade = (1f - t).coerceIn(0f, 1f)
+    val sparkColors = listOf(Color(0xFFFDE047), Color(0xFF34D399), Color(0xFF38BDF8), Color(0xFFFB7185))
+    val count = 10
+    for (i in 0 until count) {
+        val angle = (2.0 * PI * i / count + t * 0.5).toFloat()
+        val dist = cell * (0.28f + 1.05f * t)
+        val sx = center.x + cos(angle) * dist
+        val sy = center.y + sin(angle) * dist
+        val rOuter = cell * (0.16f - 0.08f * t).coerceAtLeast(0.05f)
+        val rInner = rOuter * 0.40f
+        path.rewind()
+        for (p in 0 until 8) {
+            val rad = if (p % 2 == 0) rOuter else rInner
+            val a = (-PI / 2.0 + p * (PI / 4.0)).toFloat()
+            val px = sx + cos(a) * rad
+            val py = sy + sin(a) * rad
+            if (p == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        path.close()
+        drawPath(path = path, color = sparkColors[i % sparkColors.size].copy(alpha = fade))
+    }
 }
 
 /**
  * Draws tokens as taller standing 2.5D vector Ludo pawns sorted by Y-coordinate so lower rows
- * render on top of upper rows, with ground-plane legal halos drawn first and zero per-frame allocations.
+ * render on top of upper rows, with ground-plane legal halos drawn first, draw-phase idle bounce
+ * on movable pawns (zero hitbox drift), and zero per-frame allocations.
  */
 private fun DrawScope.drawPawnTokens(
     tokens: List<RenderedToken>,
@@ -1194,23 +1351,25 @@ private fun DrawScope.drawPawnTokens(
     showLegalPulse: Boolean,
     reduceMotion: Boolean,
     pulseProgress: Float,
+    idleBobOffsetPx: Float,
     markerPath: Path,
     headPath: Path,
     basePath: Path,
 ) {
     val ordered = sortTokensForDrawing(tokens, activeHopToken)
 
-    // Pass 1: Ground-plane legal pulse halos beneath all standing pawns
+    // Pass 1: Ground-plane legal pulse halos beneath all standing pawns (anchored to tile coordinates)
     if (showLegalPulse) {
-        val ringScale = if (reduceMotion) 1.32f else 1.24f + 0.22f * pulseProgress
-        val ringAlpha = if (reduceMotion) 0.95f else 0.58f + 0.42f * pulseProgress
+        val ringScale = if (reduceMotion) 1.34f else 1.24f + 0.22f * pulseProgress
+        val ringAlpha = if (reduceMotion) 1.0f else 0.58f + 0.42f * pulseProgress
+        val strokeWidth = if (reduceMotion) 3.8f else 3.0f
         for (token in ordered) {
             if (!token.isLegal) continue
             val baseCenter = Offset(token.centerPx.x, token.centerPx.y + token.radiusPx * 0.22f)
             val rx = token.radiusPx * (ringScale + 0.14f)
             val ry = rx * 0.72f
             drawOval(
-                color = palette.legalHighlightGlow.copy(alpha = ringAlpha * 0.48f),
+                color = palette.legalHighlightGlow.copy(alpha = ringAlpha * 0.50f),
                 topLeft = Offset(baseCenter.x - rx, baseCenter.y - ry),
                 size = Size(rx * 2f, ry * 2f),
             )
@@ -1220,16 +1379,21 @@ private fun DrawScope.drawPawnTokens(
                 color = palette.legalHighlightRing.copy(alpha = ringAlpha),
                 topLeft = Offset(baseCenter.x - irx, baseCenter.y - iry),
                 size = Size(irx * 2f, iry * 2f),
-                style = Stroke(width = 3.0f),
+                style = Stroke(width = strokeWidth),
             )
         }
     }
 
-    // Pass 2: Standing 2.5D pawns sorted by Y-coordinate
+    // Pass 2: Standing 2.5D pawns sorted by Y-coordinate (with draw-phase idle bounce for legal pawns)
     for (token in ordered) {
         val playerColor = players.getOrNull(token.seat)?.color ?: LudoColor.RED
+        val bobY = if (showLegalPulse && token.isLegal && !reduceMotion && token.token != activeHopToken) {
+            idleBobOffsetPx
+        } else {
+            0f
+        }
         drawStandingPawn(
-            center = token.centerPx,
+            center = Offset(token.centerPx.x, token.centerPx.y - bobY),
             radius = token.radiusPx,
             color = playerColor,
             outlineColor = palette.pawnOutlineColor,

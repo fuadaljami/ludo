@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,8 +26,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import ludo.app.audio.AndroidHapticFeedbackPlayer
 import ludo.app.audio.HapticFeedbackPlayer
-import ludo.app.audio.NoOpHapticFeedbackPlayer
-import ludo.app.audio.NoOpSoundPlayer
+import ludo.app.audio.SoundEffect
 import ludo.app.audio.SoundPlayer
 import ludo.app.audio.SoundPoolSoundPlayer
 import ludo.app.data.AppRepositories
@@ -35,6 +36,7 @@ import ludo.app.data.SaveLoadResult
 import ludo.app.data.SettingsRepository
 import ludo.app.model.AppSettings
 import ludo.app.model.MatchMode
+import ludo.app.ui.components.LocalUiClickSound
 import ludo.app.ui.game.GameScreen
 import ludo.app.ui.game.GameViewModel
 import ludo.app.ui.home.HomeScreen
@@ -77,7 +79,23 @@ fun MainNavigation(
     var homeNotice by remember { mutableStateOf<String?>(null) }
     var pendingResumeSave by remember { mutableStateOf<AppSaveState?>(null) }
 
-    NavDisplay(
+    val uiSoundPlayer = remember(resolvedSoundFactory) { resolvedSoundFactory() }
+    LaunchedEffect(uiSoundPlayer, currentSettings.soundEnabled) {
+        uiSoundPlayer.setMuted(!currentSettings.soundEnabled)
+    }
+    DisposableEffect(uiSoundPlayer) {
+        onDispose { uiSoundPlayer.release() }
+    }
+    val playUiClick = remember(uiSoundPlayer, currentSettings.soundEnabled) {
+        {
+            if (currentSettings.soundEnabled) {
+                uiSoundPlayer.play(SoundEffect.UI_CLICK)
+            }
+        }
+    }
+
+    CompositionLocalProvider(LocalUiClickSound provides playUiClick) {
+        NavDisplay(
         backStack = backStack,
         onBack = { backStack.removeLastOrNull() },
         entryDecorators = listOf(
@@ -146,6 +164,9 @@ fun MainNavigation(
                     onSelectTheme = { theme ->
                         coroutineScope.launch { resolvedSettingsRepo.setBoardTheme(theme) }
                     },
+                    onSelectAvatarStyle = { style ->
+                        coroutineScope.launch { resolvedSettingsRepo.setAvatarStyle(style) }
+                    },
                 )
             }
             entry<PassAndPlaySetup> {
@@ -163,6 +184,7 @@ fun MainNavigation(
                         )
                     },
                     boardTheme = currentSettings.boardTheme,
+                    avatarStyle = currentSettings.avatarStyle,
                 )
             }
             entry<VsBotsSetup> {
@@ -180,6 +202,7 @@ fun MainNavigation(
                         )
                     },
                     boardTheme = currentSettings.boardTheme,
+                    avatarStyle = currentSettings.avatarStyle,
                 )
             }
             entry<Game> { key ->
@@ -314,8 +337,10 @@ fun MainNavigation(
                         }
                     },
                     boardTheme = currentSettings.boardTheme,
+                    avatarStyle = currentSettings.avatarStyle,
                 )
             }
         },
     )
+    }
 }

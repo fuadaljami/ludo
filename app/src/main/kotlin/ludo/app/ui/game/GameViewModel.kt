@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import java.security.SecureRandom
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
+import kotlin.random.Random
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +42,7 @@ import ludo.app.data.SaveLoadResult
 import ludo.app.data.SettingsRepository
 import ludo.app.model.AnimationSpeed
 import ludo.app.model.AppSettings
+import ludo.app.model.AvatarStyle
 import ludo.app.model.BoardTheme
 import ludo.app.model.MatchMode
 import ludo.app.model.MatchResultsNav
@@ -70,18 +72,25 @@ import ludo.engine.defaultSeatArms
 data class CaptureEffectUi(
     val absSquare: Int,
     val victimSeat: Int,
+    val id: Long = 0L,
 )
 
-enum class PlayerReaction {
-    CAPTURED_VICTIM,
-    CAPTURED_ATTACKER,
-    PAWN_HOME,
-    ROLLED_SIX,
+data class HomeFinishEffectUi(
+    val arm: Int,
+    val id: Long,
+)
+
+enum class PlayerReaction(val emojis: List<String>) {
+    CAPTURED_VICTIM(listOf("😭", "😡")),
+    CAPTURED_ATTACKER(listOf("😎", "😂")),
+    PAWN_HOME(listOf("🥳", "👑")),
+    ROLLED_SIX(listOf("🔥", "🤩")),
 }
 
 data class PlayerReactionUi(
     val seat: Int,
     val reaction: PlayerReaction,
+    val emoji: String = reaction.emojis.first(),
     val id: Long,
 )
 
@@ -206,6 +215,7 @@ data class GameUiState(
     val isBotThinking: Boolean = false,
     val activeHop: TokenHopAnimation? = null,
     val captureEffect: CaptureEffectUi? = null,
+    val homeFinishEffect: HomeFinishEffectUi? = null,
     val reactions: Map<Int, PlayerReactionUi> = emptyMap(),
     val recentRolls: List<RecentRollUi> = emptyList(),
     val leaderSeat: Int = 0,
@@ -216,6 +226,7 @@ data class GameUiState(
     val animationSpeed: AnimationSpeed = AnimationSpeed.NORMAL,
     val autoPlaySingleMove: Boolean = true,
     val boardTheme: BoardTheme = BoardTheme.ROYAL_COURTYARD,
+    val avatarStyle: AvatarStyle = AvatarStyle.MASCOTS,
     val reduceMotion: Boolean = false,
     val isPaused: Boolean = false,
     val showResults: Boolean = false,
@@ -280,6 +291,7 @@ class GameViewModel(
     private val soundPlayer: SoundPlayer = NoOpSoundPlayer,
     private val hapticPlayer: HapticFeedbackPlayer = NoOpHapticFeedbackPlayer,
     private val aiWeights: AiWeights = AiWeights.DEFAULT,
+    private val reactionRandom: Random = Random.Default,
     initialSave: AppSaveState? = null,
     initialSettings: AppSettings = AppSettings(),
     initialReduceMotion: Boolean = false,
@@ -292,7 +304,7 @@ class GameViewModel(
         PlayerUiInfo(
             seat = seat,
             arm = seatArms[seat],
-            name = config.name.ifBlank { "Player ${seat + 1}" },
+            name = config.name.ifBlank { config.color.displayName },
             color = config.color,
             controller = config.controller,
         )
@@ -345,9 +357,11 @@ class GameViewModel(
     private var activePlaybackJob: Job? = null
     private var autoPlayJob: Job? = null
     private var botTurnJob: Job? = null
+    private var homeFinishJob: Job? = null
     private val reactionJobs = HashMap<Int, Job>()
     private var reactionIdCounter: Long = 0L
     private var rollIdCounter: Long = 0L
+    private var effectIdCounter: Long = 0L
     private var engineActionInFlight: Boolean = false
     private var latestSnapshot: GameSnapshot = engine.snapshot()
     private var pendingTurnDelta: Int = 0
@@ -385,6 +399,7 @@ class GameViewModel(
                         animationSpeed = settings.animationSpeed,
                         autoPlaySingleMove = settings.autoPlaySingleMove,
                         boardTheme = settings.boardTheme,
+                        avatarStyle = settings.avatarStyle,
                     )
                 }
                 if (settings.autoPlaySingleMove && !wasAutoPlay) {
@@ -427,6 +442,7 @@ class GameViewModel(
             animationSpeed = settings.animationSpeed,
             autoPlaySingleMove = settings.autoPlaySingleMove,
             boardTheme = settings.boardTheme,
+            avatarStyle = settings.avatarStyle,
             reduceMotion = reduceMotion,
             totalTurns = totalTurns,
             totalCaptures = totalCaptures,
@@ -688,6 +704,7 @@ class GameViewModel(
                     animationSpeed = prev.animationSpeed,
                     autoPlaySingleMove = prev.autoPlaySingleMove,
                     boardTheme = prev.boardTheme,
+                    avatarStyle = prev.avatarStyle,
                 ),
                 reduceMotion = prev.reduceMotion,
             )
@@ -755,14 +772,16 @@ class GameViewModel(
     private fun triggerReaction(seat: Int, reaction: PlayerReaction) {
         reactionJobs.remove(seat)?.cancel()
         val id = ++reactionIdCounter
-        val badge = PlayerReactionUi(seat = seat, reaction = reaction, id = id)
+        val options = reaction.emojis
+        val chosenEmoji = options[reactionRandom.nextInt(options.size)]
+        val badge = PlayerReactionUi(seat = seat, reaction = reaction, emoji = chosenEmoji, id = id)
         _uiState.update { state ->
             state.copy(reactions = state.reactions + (seat to badge))
         }
         val durationMs = when {
-            _uiState.value.reduceMotion -> 700L
-            _uiState.value.animationSpeed == AnimationSpeed.FAST -> 900L
-            else -> 1400L
+            _uiState.value.reduceMotion -> 900L
+            _uiState.value.animationSpeed == AnimationSpeed.FAST -> 1050L
+            else -> 1600L
         }
         reactionJobs[seat] = viewModelScope.launch {
             delay(durationMs)
@@ -779,6 +798,25 @@ class GameViewModel(
     private fun clearAllReactions() {
         reactionJobs.values.forEach { it.cancel() }
         reactionJobs.clear()
+        homeFinishJob?.cancel()
+        homeFinishJob = null
+    }
+
+    private fun triggerHomeFinishEffect(arm: Int) {
+        homeFinishJob?.cancel()
+        val id = ++effectIdCounter
+        _uiState.update { it.copy(homeFinishEffect = HomeFinishEffectUi(arm = arm, id = id)) }
+        val durationMs = if (_uiState.value.reduceMotion) 180L else 520L
+        homeFinishJob = viewModelScope.launch {
+            delay(durationMs)
+            _uiState.update { state ->
+                if (state.homeFinishEffect?.id == id) {
+                    state.copy(homeFinishEffect = null)
+                } else {
+                    state
+                }
+            }
+        }
     }
 
     /**
@@ -975,20 +1013,26 @@ class GameViewModel(
                         _uiState.update {
                             it.copy(
                                 displayedTokenSteps = workingSteps.toList(),
-                                captureEffect = CaptureEffectUi(event.absSquare, victimSeat),
+                                captureEffect = CaptureEffectUi(
+                                    absSquare = event.absSquare,
+                                    victimSeat = victimSeat,
+                                    id = ++effectIdCounter,
+                                ),
                                 totalCaptures = it.totalCaptures + 1,
                                 statusBanner = captureBanner,
                             )
                         }
                         playSoundIfEnabled(SoundEffect.CAPTURE)
                         playCaptureHapticIfEnabled()
-                        if (timings.captureMs > 0L) delay(timings.captureMs)
+                        val burstMs = timings.captureMs.coerceAtLeast(if (_uiState.value.reduceMotion) timings.captureMs else 320L)
+                        if (burstMs > 0L) delay(burstMs)
                         _uiState.update { it.copy(captureEffect = null) }
                     }
 
                     is GameEvent.TokenFinished -> {
                         val seat = event.token / 4
                         triggerReaction(seat, PlayerReaction.PAWN_HOME)
+                        triggerHomeFinishEffect(seatArms[seat])
                         val homeBanner = if (players[seat].name.equals("You", ignoreCase = true)) {
                             "Reached Home!"
                         } else {
@@ -1152,6 +1196,7 @@ class GameViewModel(
                 isBotThinking = false,
                 activeHop = null,
                 captureEffect = null,
+                homeFinishEffect = null,
                 reactions = emptyMap(),
                 disambiguation = null,
                 showResults = snap.phase == GamePhase.GameOver,
@@ -1182,6 +1227,7 @@ class GameViewModel(
                 isBotThinking = false,
                 activeHop = null,
                 captureEffect = null,
+                homeFinishEffect = null,
                 reactions = emptyMap(),
                 disambiguation = null,
                 showResults = snapshot.phase == GamePhase.GameOver,
