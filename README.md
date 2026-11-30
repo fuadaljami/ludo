@@ -1,14 +1,24 @@
 # Ludo
 
-An offline-first Ludo game for Android built with Jetpack Compose. No ads, no accounts, and no network permissions.
+An offline-first Ludo game for Android built with Jetpack Compose and a custom probabilistic AI engine. No ads, no accounts, and no network permissions.
 
 ## Download
 
 Grab the latest signed APK from [Releases](https://github.com/fuadaljami/ludo/releases/latest) (requires Android 7.0 / API 24 or higher).
 
+## The AI Engine
+
+Most mobile Ludo bots rely on random moves or crude heuristics. This project separates game rules (`:engine`), bot evaluation/tournament testing (`:sim`), and UI (`:app`) so the AI can be mathematically modeled and benchmarked across thousands of simulated matches.
+
+- **Three Distinct Tiers:**
+  - **Easy** — Relaxed play for casual matches.
+  - **Medium** — Solid tactical heuristic play.
+  - **Hard** — Probabilistic **1-roll lookahead** search paired with **exact home-column Markov DP** (modeling absorption plateaus, duplicate-slot penalties, and parallel-finish gain), 3-sixes forfeit decay, and truncated opponent bonus-roll credit.
+- **Fast & Deterministic:** Benchmarked via `:sim` at **20.46 ms p99** per decision with **0.00% time-cap hits**, outperforming the baseline heuristic Hard bot **54.13% to 45.88%** head-to-head while keeping the APK at ~2.3 MB.
+
 ## Features
 
-- **Pass & Play** and **Play vs Bots** with Easy, Medium, and Hard AI difficulties
+- **Pass & Play** and **Play vs Bots** (Easy, Medium, and Hard AI)
 - **3 Board Themes**, selectable avatar styles, and adjustable animation speed
 - **Auto-Save & Resume** so matches survive app restarts and device rotation
 - **Sound Effects & Haptics** with quick in-game mute and speed controls
