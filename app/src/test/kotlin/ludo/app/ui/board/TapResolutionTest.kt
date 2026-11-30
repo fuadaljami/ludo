@@ -8,13 +8,12 @@ import org.junit.Test
 class TapResolutionTest {
 
     private val touchRadius = 24f
-    private val delta = 8f
 
     @Test
     fun emptyCandidates_returnsNone() {
         assertEquals(
             TapResolution.None,
-            resolveTap(emptyList(), Offset(100f, 100f), touchRadius, delta),
+            resolveTap(emptyList(), Offset(100f, 100f), touchRadius),
         )
     }
 
@@ -25,7 +24,7 @@ class TapResolutionTest {
         )
         assertEquals(
             TapResolution.None,
-            resolveTap(candidates, Offset(125f, 100f), touchRadius, delta),
+            resolveTap(candidates, Offset(125f, 100f), touchRadius),
         )
     }
 
@@ -36,7 +35,7 @@ class TapResolutionTest {
         )
         assertEquals(
             TapResolution.Pick(2),
-            resolveTap(candidates, Offset(124f, 100f), touchRadius, delta),
+            resolveTap(candidates, Offset(124f, 100f), touchRadius),
         )
     }
 
@@ -46,10 +45,23 @@ class TapResolutionTest {
             TapCandidate(token = 0, steps = 4, centerPx = Offset(100f, 100f)),
             TapCandidate(token = 1, steps = 15, centerPx = Offset(120f, 100f)),
         )
-        // Tap at x=104 -> dist to token 0 is 4, dist to token 1 is 16 (diff 12 >= 8)
+        // Tap at x=104 -> dist to token 0 is 4, dist to token 1 is 16
         assertEquals(
             TapResolution.Pick(0),
-            resolveTap(candidates, Offset(104f, 100f), touchRadius, delta),
+            resolveTap(candidates, Offset(104f, 100f), touchRadius),
+        )
+    }
+
+    @Test
+    fun distinctStepsSlightlyCloser_picksNearestWithoutDisambiguation() {
+        val candidates = listOf(
+            TapCandidate(token = 0, steps = 5, centerPx = Offset(100f, 100f)),
+            TapCandidate(token = 1, steps = 6, centerPx = Offset(124f, 100f)),
+        )
+        // Tap at x=111 -> dist to t0 is 11, dist to t1 is 13 (even within 2 px, t0 is closer)
+        assertEquals(
+            TapResolution.Pick(0),
+            resolveTap(candidates, Offset(111f, 100f), touchRadius),
         )
     }
 
@@ -59,21 +71,21 @@ class TapResolutionTest {
             TapCandidate(token = 0, steps = 0, centerPx = Offset(90f, 100f)),
             TapCandidate(token = 1, steps = 0, centerPx = Offset(110f, 100f)),
         )
-        // Exact midpoint: both distance 10, diff 0 < 8, but same steps -> picks lowest/nearest
+        // Exact midpoint: both distance 10, same steps -> picks lowest/first without popup
         assertEquals(
             TapResolution.Pick(0),
-            resolveTap(candidates, Offset(100f, 100f), touchRadius, delta),
+            resolveTap(candidates, Offset(100f, 100f), touchRadius),
         )
     }
 
     @Test
-    fun distinctStepsNearlyEquidistant_returnsDisambiguateAnchoredAtNearestSquare() {
+    fun distinctStepsLiterallyEquidistant_returnsDisambiguateAnchoredAtNearestSquare() {
         val candidates = listOf(
             TapCandidate(token = 0, steps = 5, centerPx = Offset(100f, 100f)),
             TapCandidate(token = 1, steps = 6, centerPx = Offset(124f, 100f)),
         )
-        // Tap at x=111 -> dist to t0 is 11, dist to t1 is 13 (diff 2 < 8, both <= 24)
-        val result = resolveTap(candidates, Offset(111f, 100f), touchRadius, delta)
+        // Exact midpoint x=112 -> dist to t0 is 12, dist to t1 is 12 (both <= 24)
+        val result = resolveTap(candidates, Offset(112f, 100f), touchRadius)
         assertTrue(result is TapResolution.Disambiguate)
         val disambiguate = result as TapResolution.Disambiguate
         assertEquals(listOf(0, 1), disambiguate.candidates.map { it.token })
@@ -81,23 +93,22 @@ class TapResolutionTest {
     }
 
     @Test
-    fun mixedInterchangeableAndDistinctNearTies_deduplicatesSameSteps() {
+    fun mixedInterchangeableAndDistinctEquidistant_deduplicatesSameSteps() {
         val candidates = listOf(
             TapCandidate(token = 0, steps = 10, centerPx = Offset(100f, 100f)),
             TapCandidate(token = 1, steps = 10, centerPx = Offset(104f, 100f)),
             TapCandidate(token = 2, steps = 25, centerPx = Offset(120f, 100f)),
         )
-        // Tap at x=108 -> dist to t0=8, t1=4, t2=12 (diff between t1 and t2 is 8? wait: use x=109 -> t1=5, t0=9, t2=11; diff(t2, t1)=6 < 8)
-        val result = resolveTap(candidates, Offset(109f, 100f), touchRadius, delta)
+        // Tap at x=112 -> dist to t1=8, t2=8 (equidistant), t0=12 -> deduplicates steps=10 to t1
+        val result = resolveTap(candidates, Offset(112f, 100f), touchRadius)
         assertTrue(result is TapResolution.Disambiguate)
         val disambiguate = result as TapResolution.Disambiguate
-        // t1 (steps=10) is nearest for steps=10, t2 (steps=25) is only representative for steps=25
         assertEquals(listOf(1, 2), disambiguate.candidates.map { it.token })
         assertEquals(Offset(104f, 100f), disambiguate.anchorPx)
     }
 
     @Test
-    fun secondCandidateOutsideTouchRadius_isIgnoredEvenIfCloseToMinDistance() {
+    fun secondCandidateOutsideTouchRadius_isIgnored() {
         val candidates = listOf(
             TapCandidate(token = 0, steps = 3, centerPx = Offset(100f, 100f)),
             TapCandidate(token = 1, steps = 18, centerPx = Offset(146f, 100f)),
@@ -105,7 +116,7 @@ class TapResolutionTest {
         // Tap at x=121 -> dist to t0=21 (<=24), dist to t1=25 (>24, outside radius!)
         assertEquals(
             TapResolution.Pick(0),
-            resolveTap(candidates, Offset(121f, 100f), touchRadius, delta),
+            resolveTap(candidates, Offset(121f, 100f), touchRadius),
         )
     }
 }

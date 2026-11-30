@@ -1,3 +1,6 @@
+import java.io.StringReader
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
@@ -8,16 +11,55 @@ android {
   namespace = "ludo.app"
   compileSdk = 36
   defaultConfig {
-    applicationId = "com.ludo.app"
+    applicationId = "com.fuadaljami.ludo"
     minSdk = 24
     targetSdk = 36
     versionCode = 1
-    versionName = "1.0"
+    versionName = "1.0.0"
+  }
+
+  val localPropsProvider = providers
+    .fileContents(rootProject.layout.projectDirectory.file("local.properties"))
+    .asText
+    .map { text ->
+      Properties().apply { load(StringReader(text)) }
+    }
+
+  fun releaseSigningValue(envName: String, propName: String): String? =
+    providers.environmentVariable(envName).orNull?.takeIf { it.isNotBlank() }
+      ?: localPropsProvider.orNull?.getProperty(propName)?.takeIf { it.isNotBlank() }
+
+  val releaseKeystoreFile = releaseSigningValue("LUDO_KEYSTORE_PATH", "ludo.keystorePath")
+    ?.let { rootProject.file(it) }
+    ?.takeIf { it.isFile }
+  val releaseKeystorePassword = releaseSigningValue("LUDO_KEYSTORE_PASSWORD", "ludo.keystorePassword")
+  val releaseKeyAlias = releaseSigningValue("LUDO_KEY_ALIAS", "ludo.keyAlias")
+  val releaseKeyPassword = releaseSigningValue("LUDO_KEY_PASSWORD", "ludo.keyPassword")
+
+  val releaseSigning = if (
+    releaseKeystoreFile != null &&
+    releaseKeystorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null
+  ) {
+    signingConfigs.create("release") {
+      storeFile = releaseKeystoreFile
+      storePassword = releaseKeystorePassword
+      keyAlias = releaseKeyAlias
+      keyPassword = releaseKeyPassword
+    }
+  } else {
+    null
   }
 
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isDebuggable = false
+      isMinifyEnabled = true
+      isShrinkResources = true
+      if (releaseSigning != null) {
+        signingConfig = releaseSigning
+      }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }

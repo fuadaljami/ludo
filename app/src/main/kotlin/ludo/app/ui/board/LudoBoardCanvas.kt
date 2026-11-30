@@ -280,13 +280,14 @@ fun LudoBoard(
         } else {
             uiState.snapshot.legalMoves.map { move ->
                 val steps = uiState.displayedTokenSteps[move.token]
-                val label = describeMoveChoice(
+                val description = describeMoveChoice(
                     token = move.token,
                     steps = steps,
                     roll = uiState.snapshot.pendingRoll ?: 0,
+                    snapshot = uiState.snapshot,
                     board = geometry.board,
                 )
-                CustomAccessibilityAction(label = label) {
+                CustomAccessibilityAction(label = description.label) {
                     onSelectDisambiguatedMove(move)
                     true
                 }
@@ -483,8 +484,10 @@ fun LudoBoard(
             DisambiguationChooserOverlay(
                 disambiguation = disambiguation,
                 players = uiState.players,
+                snapshot = uiState.snapshot,
                 roll = uiState.snapshot.pendingRoll ?: 0,
                 board = geometry.board,
+                palette = palette,
                 boardSizePx = boardSizePx,
                 onSelect = { candidate -> onSelectDisambiguatedMove(Move(candidate.token)) },
                 onDismiss = onDismissDisambiguation,
@@ -1500,15 +1503,17 @@ private fun setPathFromPolygon(path: Path, vertices: List<Offset>) {
 private fun DisambiguationChooserOverlay(
     disambiguation: TapResolution.Disambiguate,
     players: List<PlayerUiInfo>,
+    snapshot: ludo.engine.GameSnapshot,
     roll: Int,
     board: BoardSpec,
+    palette: BoardThemePalette,
     boardSizePx: Float,
     onSelect: (TapCandidate) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val density = LocalDensity.current
-    val cardWidthPx = with(density) { 184.dp.toPx() }
-    val estimatedHeightPx = with(density) { (44 + disambiguation.candidates.size * 52).dp.toPx() }
+    val cardWidthPx = with(density) { 232.dp.toPx() }
+    val estimatedHeightPx = with(density) { (44 + disambiguation.candidates.size * 54).dp.toPx() }
     val paddingPx = with(density) { 8.dp.toPx() }
 
     val clampedX = (disambiguation.anchorPx.x - cardWidthPx / 2f)
@@ -1524,11 +1529,13 @@ private fun DisambiguationChooserOverlay(
     Surface(
         modifier = Modifier
             .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
-            .widthIn(min = 168.dp, max = 208.dp),
+            .widthIn(min = 200.dp, max = 264.dp),
         shape = RoundedCornerShape(14.dp),
-        tonalElevation = 6.dp,
+        color = palette.hudSurfaceColor,
+        contentColor = palette.hudPrimaryText,
+        tonalElevation = 0.dp,
         shadowElevation = 8.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.5.dp, palette.primaryActionColor),
     ) {
         Column(modifier = Modifier.padding(vertical = 6.dp)) {
             Row(
@@ -1538,28 +1545,31 @@ private fun DisambiguationChooserOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Choose token",
+                    text = "Choose pawn",
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.hudPrimaryText,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
                     text = "Close",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.primaryActionLipColor,
                     modifier = Modifier
                         .clickable(onClick = onDismiss)
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                 )
             }
-            HorizontalDivider()
+            HorizontalDivider(color = palette.hudSurfaceBorderColor.copy(alpha = 0.7f))
             disambiguation.candidates.forEach { candidate ->
                 val seat = candidate.token / 4
                 val playerColor = players.getOrNull(seat)?.color ?: LudoColor.RED
-                val label = describeMoveChoice(
+                val choice = describeMoveChoice(
                     token = candidate.token,
                     steps = candidate.steps,
                     roll = roll,
+                    snapshot = snapshot,
                     board = board,
                 )
                 Row(
@@ -1571,14 +1581,74 @@ private fun DisambiguationChooserOverlay(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     TokenMarkerSwatch(color = playerColor, sizeDp = 18)
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = choice.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.hudPrimaryText,
+                        )
+                        if (choice.badges.isNotEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                choice.badges.forEach { badge ->
+                                    MoveChoiceBadgePill(badge = badge, palette = palette)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+private enum class MoveChoiceBadge(val label: String) {
+    CAPTURE("Capture"),
+    SAFE_STAR("Safe Star"),
+    HOME("Home"),
+}
+
+private data class MoveChoiceDescription(
+    val label: String,
+    val badges: List<MoveChoiceBadge>,
+)
+
+@Composable
+private fun MoveChoiceBadgePill(
+    badge: MoveChoiceBadge,
+    palette: BoardThemePalette,
+) {
+    val (bgColor, textColor, borderColor) = when (badge) {
+        MoveChoiceBadge.CAPTURE -> Triple(
+            Color(0xFFFEE2E2),
+            Color(0xFF991B1B),
+            Color(0xFFFCA5A5),
+        )
+        MoveChoiceBadge.SAFE_STAR -> Triple(
+            palette.starTileBackground,
+            palette.starIconColor,
+            palette.hudSurfaceBorderColor,
+        )
+        MoveChoiceBadge.HOME -> Triple(
+            palette.primaryActionColor.copy(alpha = 0.22f),
+            palette.onPrimaryActionText,
+            palette.primaryActionColor,
+        )
+    }
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Text(
+            text = badge.label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = textColor,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+        )
     }
 }
 
@@ -1586,13 +1656,47 @@ private fun describeMoveChoice(
     token: Int,
     steps: Int,
     roll: Int,
+    snapshot: ludo.engine.GameSnapshot,
     board: BoardSpec,
-): String {
-    val slotNumber = (token % 4) + 1
-    return when {
-        steps == 0 -> "Token $slotNumber: Yard -> Start"
-        steps + roll >= board.finish -> "Token $slotNumber: Step $steps -> Home!"
-        steps >= board.homeFirst -> "Token $slotNumber: Home ${steps - board.homeFirst + 1}"
-        else -> "Token $slotNumber: Step $steps -> ${steps + roll}"
+): MoveChoiceDescription {
+    val seat = token / 4
+    val arm = snapshot.seatArms.getOrElse(seat) { seat }
+    val destSteps = if (steps == 0) 1 else steps + roll
+
+    val label = when {
+        steps == 0 -> "Pawn in Yard → Start"
+        destSteps >= board.finish -> "Pawn on Step $steps → Home"
+        steps >= board.homeFirst -> {
+            val fromHome = steps - board.homeFirst + 1
+            val toHome = destSteps - board.homeFirst + 1
+            "Pawn on Home $fromHome → $toHome"
+        }
+        else -> "Pawn on Step $steps → $destSteps"
     }
+
+    val badges = buildList {
+        if (destSteps >= board.finish) {
+            add(MoveChoiceBadge.HOME)
+        } else if (destSteps in 1..board.mainLast) {
+            val destAbs = board.absIndex(board.start(arm), destSteps)
+            if (board.isSafe(destAbs)) {
+                add(MoveChoiceBadge.SAFE_STAR)
+            } else {
+                val hasOpponent = snapshot.seatArms.indices.any { oppSeat ->
+                    if (oppSeat == seat) return@any false
+                    val oppArm = snapshot.seatArms[oppSeat]
+                    (0 until 4).any { oppSlot ->
+                        val oppSteps = snapshot.tokenSteps[oppSeat * 4 + oppSlot]
+                        oppSteps in 1..board.mainLast &&
+                            board.absIndex(board.start(oppArm), oppSteps) == destAbs
+                    }
+                }
+                if (hasOpponent) {
+                    add(MoveChoiceBadge.CAPTURE)
+                }
+            }
+        }
+    }
+
+    return MoveChoiceDescription(label = label, badges = badges)
 }

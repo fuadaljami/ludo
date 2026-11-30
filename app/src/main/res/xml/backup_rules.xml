@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<full-backup-content>
-    <exclude domain="file" path="datastore/ludo_match_save.json" />
+<full-backup-content xmlns:tools="http://schemas.android.com/tools">
+    <include domain="file" path="datastore/ludo_settings.preferences_pb" />
+    <exclude domain="file" path="datastore/ludo_match_save.json" tools:ignore="FullBackupContent" />
 </full-backup-content>
